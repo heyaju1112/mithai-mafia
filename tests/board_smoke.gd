@@ -40,7 +40,7 @@ func _initialize() -> void:
 	board.configure(1,2)
 	board.start(123)
 	for expected in range(1,3):
-		var ingredient := board.cells.find(Board.INGREDIENT)
+		var ingredient: int = board.cells.find(Board.INGREDIENT)
 		if ingredient < 0:
 			quit(1)
 			return
