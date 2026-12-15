@@ -391,7 +391,17 @@ func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = fal
 		hit = board.expand_blasts(hit)
 		apply_objective_hits(hit)
 		score += hit.size() * points * mini(combo, 4)
-		play_sound("blast" if hit.size() >= 8 else ("combo" if combo > 1 or hit.size() >= 4 else "match"))
+		var effect := "blast" if hit.size() >= 8 else ("combo" if combo > 1 or hit.size() >= 4 else "match")
+		for tile in hit:
+			var kind: int = board.specials.get(tile,0)
+			if kind == Board.RAINBOW:
+				effect = "rainbow"
+				break
+			elif kind == Board.ROW or kind == Board.COLUMN or kind == Board.CROSS:
+				effect = "stripe"
+		if created >= 0:
+			play_sound("power")
+		play_sound(effect)
 		spawn_power_beams(hit)
 		spawn_sparks(hit)
 		clearing = hit.duplicate()
@@ -423,7 +433,7 @@ func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = fal
 		ended = true
 		hint.text = "Out of moves. One life lost."
 		rewards.lose_life()
-		play_sound("invalid")
+		play_sound("lose")
 	elif not board.has_move():
 		board.shuffle_board()
 		hint.text = "No moves left on board. Sweets shuffled!"
@@ -993,6 +1003,7 @@ func candy_sprite(index: int) -> TextureRect:
 	return sprite
 
 func animate_swap(a: int, b: int) -> void:
+	play_sound("swap")
 	var first := candy_sprite(a)
 	var second := candy_sprite(b)
 	var p := first.position
@@ -1028,6 +1039,7 @@ func animate_fall() -> void:
 		tween.kill()
 		return
 	await tween.finished
+	play_sound("fall")
 	for sprite in sprites:
 		sprite.queue_free()
 	for i in indices:
@@ -1054,42 +1066,119 @@ func build_audio() -> void:
 	if cfg.load("user://audio.cfg") == OK:
 		sound_enabled = bool(cfg.get_value("audio", "enabled", true))
 	sound = AudioStreamPlayer.new()
-	sound.volume_db = -12
+	sound.volume_db = -9
+	sound.max_polyphony = 5
 	add_child(sound)
-	tones["match"] = make_tone([660.0, 880.0], 0.075)
-	tones["combo"] = make_tone([523.25, 659.25, 783.99, 1046.5], 0.065)
-	tones["invalid"] = make_tone([260.0, 190.0], 0.09)
-	tones["win"] = make_tone([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.12)
-	tones["blast"] = make_blast()
+	tones["match"] = sweet_effect("match", 0.24)
+	tones["combo"] = sweet_effect("combo", 0.47)
+	tones["invalid"] = sweet_effect("invalid", 0.19)
+	tones["win"] = sweet_effect("win", 1.25)
+	tones["blast"] = sweet_effect("blast", 0.48)
+	tones["stripe"] = sweet_effect("stripe", 0.36)
+	tones["rainbow"] = sweet_effect("rainbow", 0.85)
+	tones["power"] = sweet_effect("power", 0.52)
+	tones["swap"] = sweet_effect("swap", 0.13)
+	tones["fall"] = sweet_effect("fall", 0.15)
+	tones["lose"] = sweet_effect("lose", 0.72)
 	music = AudioStreamPlayer.new()
-	music.volume_db = -20
+	music.volume_db = -18
 	add_child(music)
 	music.stream = make_music()
 	if sound_enabled:
 		music.play()
 
-func make_tone(notes: Array, duration: float) -> AudioStreamWAV:
+func sweet_effect(kind: String, duration: float) -> AudioStreamWAV:
 	var rate := 22050
-	var count := int(rate * duration)
+	var count := int(rate*duration)
 	var bytes := PackedByteArray()
-	bytes.resize(count * notes.size() * 2)
-	for n in range(notes.size()):
-		for i in range(count):
-			var t := float(i) / rate
-			var envelope := minf(1.0, t / 0.008) * pow(1.0 - float(i) / count, 1.6)
-			var wave := sin(TAU * float(notes[n]) * t) + 0.18 * sin(TAU * float(notes[n]) * 2.0 * t)
-			bytes.encode_s16((n * count + i) * 2, int(wave * envelope * 11000.0))
+	bytes.resize(count*2)
+	var gen := RandomNumberGenerator.new()
+	gen.seed = 7284
+	var melody: Array = []
+	match kind:
+		"match": melody = [84,88,91]
+		"combo": melody = [76,81,85,88,93]
+		"power": melody = [74,81,86,90,93,98]
+		"rainbow": melody = [72,76,79,83,86,90,95,98]
+		"win": melody = [72,76,79,84,83,79,86,91,96]
+		"lose": melody = [76,72,69,65]
+		"invalid": melody = [55,49]
+	for k in range(count):
+		var t := float(k)/rate
+		var end_fade := minf(1.0,(duration-t)/0.035)
+		var v := 0.0
+		if not melody.is_empty():
+			var step := duration/float(melody.size())*0.72
+			for n in range(melody.size()):
+				var age := t-float(n)*step
+				if age < 0.0 or age > 0.30:
+					continue
+				var hz := 440.0*pow(2.0,(float(melody[n])-69.0)/12.0)
+				var env := minf(1.0,age/0.005)*exp(-age*17.0)
+				v += (sin(TAU*hz*age)+0.29*sin(TAU*hz*2.01*age)+0.12*sin(TAU*hz*3.97*age))*env*0.34
+		if kind == "match" or kind == "combo" or kind == "power":
+			v += sin(TAU*(270.0*t-320.0*t*t))*exp(-t*36.0)*minf(1.0,t/0.003)*0.32
+		if kind == "blast":
+			v += (sin(TAU*(104.0*t-66.0*t*t))*0.68+gen.randf_range(-1.0,1.0)*0.28)*exp(-t*10.0)*minf(1.0,t/0.004)
+		if kind == "stripe" or kind == "swap":
+			v += (sin(TAU*(240.0*t+2100.0*t*t))*0.42+gen.randf_range(-1.0,1.0)*0.10)*sin(PI*t/duration)
+		if kind == "fall":
+			v += sin(TAU*(380.0*t-750.0*t*t))*exp(-t*27.0)*minf(1.0,t/0.005)*0.42
+		bytes.encode_s16(k*2,int(clampf(v*end_fade,-0.95,0.95)*29000.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = rate
-	stream.stereo = false
 	stream.data = bytes
 	return stream
 
-func play_sound(key: String) -> void:
-	if sound_enabled and tones.has(key):
-		sound.stream = tones[key]
-		sound.play()
+func make_music() -> AudioStreamWAV:
+	# Original sweet-shop waltz in D major, 16 bars, 3/4, 132 BPM.
+	# Stereo marimba, plucked strings, soft flute, bass and hand percussion.
+	var tune := [74,78,81,0,83,81, 79,76,74,0,76,78, 81,86,85,81,78,0, 76,79,78,76,73,0,
+		74,78,81,86,83,81, 79,83,86,0,85,83, 81,78,76,74,76,78, 73,76,81,0,79,76,
+		78,81,86,0,90,86, 85,81,78,0,81,85, 83,79,76,79,83,86, 81,78,76,73,76,81,
+		74,78,81,83,86,81, 79,76,79,83,81,79, 78,81,85,83,81,76, 74,0,78,0,74,0]
+	var chords := [[50,62,66,69],[43,59,62,67],[47,59,62,66],[45,57,61,64],[50,62,66,69],[43,59,62,67],[47,59,62,66],[45,57,61,64],
+		[50,62,66,69],[42,57,61,66],[43,59,62,67],[45,57,61,64],[50,62,66,69],[43,59,62,67],[45,57,61,64],[50,62,66,69]]
+	var rate := 22050
+	var step := roundi(float(rate)*60.0/132.0/2.0)
+	var length := step*tune.size()
+	var bytes := PackedByteArray()
+	bytes.resize(length*4)
+	var noise := RandomNumberGenerator.new()
+	noise.seed = 18391
+	for k in range(length):
+		var index := floori(float(k)/step)
+		var local := float(k%step)/rate
+		var bar := floori(float(index)/6)
+		var beat := index%6
+		var chord: Array = chords[bar]
+		var edge := minf(1.0,local/0.009)*minf(1.0,(float(step)/rate-local)/0.022)
+		var lead := 0.0
+		if tune[index] != 0:
+			var f := 440.0*pow(2.0,(float(tune[index])-69.0)/12.0)
+			var phase := TAU*f*local
+			lead = (sin(phase)+0.28*sin(phase*2.0)*exp(-local*10.0)+0.11*sin(phase*4.0))*exp(-local*5.4)*edge*0.25
+		var arp := 440.0*pow(2.0,(float(chord[1+beat%3])-69.0)/12.0)
+		var pluck := (sin(TAU*arp*local)+0.30*sin(TAU*arp*2.0*local))*exp(-local*12.0)*edge*0.14
+		var bass_hz := 440.0*pow(2.0,(float(chord[0])-69.0)/12.0)
+		var bass := sin(TAU*bass_hz*local)*exp(-local*7.0)*edge*(0.22 if beat == 0 else 0.07)
+		var tabla := (sin(TAU*(150.0*local-200.0*local*local))*0.7+noise.randf_range(-1.0,1.0)*0.24)*exp(-local*32.0)*edge*(0.12 if beat%2 == 0 else 0.04)
+		var bell := sin(TAU*arp*2.0*local)*exp(-local*9.0)*edge*0.065
+		var loop_fade := minf(1.0,float(k)/180.0)*minf(1.0,float(length-k)/180.0)
+		var left := (lead*0.92+pluck+bass+tabla+bell*0.4)*loop_fade
+		var right := (lead+pluck*0.62+bass+tabla*0.8+bell)*loop_fade
+		bytes.encode_s16(k*4,int(clampf(left,-0.95,0.95)*30000.0))
+		bytes.encode_s16(k*4+2,int(clampf(right,-0.95,0.95)*30000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = true
+	stream.data = bytes
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = length
+	return stream
 
 func tile_texture(i: int) -> Texture2D:
 	if board.cells[i] == Board.INGREDIENT:
@@ -1177,54 +1266,6 @@ func make_power_art(art: int, kind: int) -> Texture2D:
 					p = p.lightened(detail*0.52) if detail > 0.0 else p.darkened(-detail*0.52)
 					img.set_pixel(x,y,p)
 	return ImageTexture.create_from_image(img)
-
-func make_blast() -> AudioStreamWAV:
-	var rate := 22050
-	var count := floori(float(rate)/3.0)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	var gen := RandomNumberGenerator.new()
-	gen.seed = 7284
-	for i in range(count):
-		var t := float(i)/rate
-		var envelope := exp(-t*16.0)
-		var v := (gen.randf_range(-1.0,1.0)*0.5 + sin(TAU*(130.0*t-100.0*t*t))*0.5)*envelope
-		data.encode_s16(i*2,int(v*22000.0))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = rate
-	stream.data = data
-	return stream
-
-func make_music() -> AudioStreamWAV:
-	# Original 16-bar instrumental motif: plucked lead, chord arpeggio and bass.
-	var melody := [72,76,79,81,79,76,74,76, 71,74,79,83,81,79,74,71, 69,72,76,79,81,76,72,76, 67,71,74,77,76,74,71,67, 72,76,84,79,81,79,76,74, 71,74,79,81,83,81,79,74, 69,72,76,81,79,76,72,69, 67,71,74,79,77,74,71,74]
-	var chords := [[48,60,64,67],[43,59,62,67],[45,57,60,64],[43,55,59,62],[48,60,64,67],[43,59,62,67],[45,57,60,64],[43,55,59,62]]
-	var rate := 22050
-	var beat := 5500
-	var length := melody.size()*beat
-	var bytes := PackedByteArray()
-	bytes.resize(length*2)
-	for i in range(length):
-		var note := floori(float(i)/beat)
-		var t := float(i%beat)/rate
-		var f := 440.0*pow(2.0,(float(melody[note])-69.0)/12.0)
-		var chord: Array = chords[floori(float(note)/8.0)]
-		var bass := 440.0*pow(2.0,(float(chord[0])-69.0)/12.0)
-		var arp := 440.0*pow(2.0,(float(chord[1+note%3])-69.0)/12.0)
-		var env := minf(1.0,t/0.009)*exp(-t*8.0)*minf(1.0,(float(beat)/rate-t)/0.02)
-		var lead := (sin(TAU*f*t)+0.35*sin(TAU*f*2.0*t)+0.12*sin(TAU*f*3.0*t))*env
-		var backing := sin(TAU*arp*t)*env*0.45 + sin(TAU*bass*t)*env*0.42
-		var tick := sin(TAU*950.0*t)*exp(-t*65.0)*minf(1.0,t/0.004)*0.12
-		bytes.encode_s16(i*2,int(clampf((lead+backing+tick)*0.35,-1.0,1.0)*28000.0))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = rate
-	stream.data = bytes
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_begin = 0
-	stream.loop_end = length
-	return stream
 
 func build_celebration() -> void:
 	celebration = Control.new()
