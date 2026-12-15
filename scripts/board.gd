@@ -24,9 +24,11 @@ func shuffle_board() -> void:
 						continue
 					if y >= 2 and cells[(y-1)*SIZE+x] == t and cells[(y-2)*SIZE+x] == t:
 						continue
+					if x > 0 and y > 0 and cells[-1] == t and cells[(y-1)*SIZE+x] == t and cells[(y-1)*SIZE+x-1] == t:
+						continue
 					options.append(t)
 				cells.append(options[rng.randi_range(0, options.size()-1)])
-		if has_move():
+		if matches().is_empty() and has_move():
 			return
 
 func adjacent(a: int, b: int) -> bool:
@@ -53,6 +55,13 @@ func matches() -> Array[int]:
 			if y < SIZE-2 and cells[i+SIZE] == t and cells[i+2*SIZE] == t:
 				for k in range(3):
 					found[i+k*SIZE] = true
+	for y in range(SIZE - 1):
+		for x in range(SIZE - 1):
+			var i := y * SIZE + x
+			var t := cells[i]
+			if t >= 0 and cells[i+1] == t and cells[i+SIZE] == t and cells[i+SIZE+1] == t:
+				for k in [i,i+1,i+SIZE,i+SIZE+1]:
+					found[k] = true
 	var result: Array[int] = []
 	for i in found:
 		result.append(i)
@@ -96,6 +105,12 @@ func expand_blasts(hit: Array[int]) -> Array[int]:
 		expanded[i] = true
 	for i in hit:
 		var t := cells[i]
+		if i % SIZE < SIZE - 1 and i < SIZE * (SIZE - 1) and cells[i+1] == t and cells[i+SIZE] == t and cells[i+SIZE+1] == t:
+			var row := floori(float(i)/SIZE)
+			var col := i % SIZE
+			for y in range(maxi(0,row-1),mini(SIZE,row+3)):
+				for x in range(maxi(0,col-1),mini(SIZE,col+3)):
+					expanded[y*SIZE+x] = true
 		for step in [1, SIZE]:
 			var run: Array[int] = [i]
 			var j: int = i + step
