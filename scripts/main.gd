@@ -308,7 +308,7 @@ func refresh() -> void:
 		button.icon = tile_texture(i)
 		button.add_theme_color_override("icon_disabled_color", Color.WHITE)
 		button.modulate = Color(1.4, 1.4, 1.4, 0.2) if i in clearing else Color.WHITE
-		button.tooltip_text = "Deliver to bottom" if t == Board.INGREDIENT else NAMES[active_palette[t]] + (" • Power sweet" if board.specials.has(i) else "")
+		button.tooltip_text = "Deliver to bottom" if t == Board.INGREDIENT else NAMES[active_palette[t]] + (" • " + power_name(int(board.specials[i])) if board.specials.has(i) else "")
 		var style := StyleBoxFlat.new()
 		style.bg_color = Color("#5b197e") if (i + floori(float(i)/8.0)) % 2 == 0 else Color("#8135a8")
 		style.set_corner_radius_all(13)
@@ -318,6 +318,9 @@ func refresh() -> void:
 		style.content_margin_bottom = 1
 		style.set_border_width_all(6 if i == selected else 2)
 		style.border_color = Color("#fff700") if i == selected else Color("#c96be4")
+		if board.specials.has(i) and i != selected:
+			style.border_color = Color("#ffe58c")
+			style.set_border_width_all(3)
 		if blockers.has(i):
 			var layers: int = blockers[i]
 			style.bg_color = Color("#50c8ef") if objective_mode == 2 else Color("#713a24")
@@ -1097,35 +1100,54 @@ func tile_texture(i: int) -> Texture2D:
 	var power: int = board.specials.get(i, 0)
 	if power == 0:
 		return candy_icons[art]
-	var key := art * 10 + power
-	if power_icons.has(key):
-		return power_icons[key]
-	var img := candy_icons[art].get_image()
-	var w := img.get_width()
-	var h := img.get_height()
-	for y in range(h):
-		for x in range(w):
-			var p := img.get_pixel(x,y)
-			if p.a < 0.8:
-				continue
-			var mark := false
-			match power:
-				Board.ROW: mark = y % 64 < 22
-				Board.COLUMN: mark = x % 64 < 22
-				Board.AREA: mark = absi(x-floori(float(w)/2.0)) < 7 or absi(y-floori(float(h)/2.0)) < 7
-				Board.CROSS: mark = absi(x-y) < 5 or absi(x+y-w) < 5
-				Board.RAINBOW:
-					p = Color("#582916").lightened(0.35 * (1.0 - float(y)/float(h)))
-					var dot := Vector2(float(x % 40 - 20), float(y % 40 - 20))
-					if dot.length() < 10.0:
-						p = Color.from_hsv(fposmod(float(x / 40 + y / 40 * 3) * 0.17, 1.0), 0.82, 1.0)
-					mark = false
-			if mark:
-				p = p.lerp(Color("#fff7c1"),0.92)
-			img.set_pixel(x,y,p)
-	var tex := ImageTexture.create_from_image(img)
-	power_icons[key] = tex
-	return tex
+	var key := 999 if power == Board.RAINBOW else art * 10 + power
+	if not power_icons.has(key):
+		power_icons[key] = make_power_art(art,power)
+	return power_icons[key]
+
+func power_name(kind: int) -> String:
+	match kind:
+		Board.ROW: return "Horizontal Stripe"
+		Board.COLUMN: return "Vertical Stripe"
+		Board.AREA: return "Wrapped Bomb"
+		Board.RAINBOW: return "Rainbow Truffle"
+		Board.CROSS: return "Cross Lightning"
+	return ""
+
+func make_power_art(art: int, kind: int) -> Texture2D:
+	var palette := ["#ff2860","#168df9","#57cf24","#f6a31b","#fa6c13","#e8ce83","#f5cf19","#9635e5","#ff881c","#a24c24","#eee2c4","#f0529d"]
+	var base := Color(palette[art])
+	var light := "#" + base.lightened(0.65).to_html(false)
+	var dark := "#" + base.darkened(0.48).to_html(false)
+	var mid := palette[art]
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128"><defs><radialGradient id="body" cx="30%" cy="20%" r="85%"><stop stop-color="'+light+'"/><stop offset=".48" stop-color="'+mid+'"/><stop offset="1" stop-color="'+dark+'"/></radialGradient><radialGradient id="choc" cx="28%" cy="20%" r="85%"><stop stop-color="#c68b53"/><stop offset=".45" stop-color="#75351b"/><stop offset="1" stop-color="#341508"/></radialGradient><linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fffef0"/><stop offset=".48" stop-color="#ffdd56"/><stop offset="1" stop-color="#c37b16"/></linearGradient></defs>'
+	svg += '<ellipse cx="64" cy="116" rx="48" ry="7" fill="#260e40" opacity=".55"/>'
+	if kind == Board.ROW or kind == Board.COLUMN:
+		svg += '<defs><clipPath id="cut"><rect x="9" y="13" width="110" height="100" rx="36"/></clipPath></defs><rect x="9" y="13" width="110" height="100" rx="36" fill="url(#body)" stroke="'+dark+'" stroke-width="5"/><g clip-path="url(#cut)">'
+		for stripe in [27,59,91]:
+			if kind == Board.ROW:
+				svg += '<rect x="4" y="%d" width="120" height="15" rx="7" fill="#fff9e4" stroke="#f9d997" stroke-width="2"/>' % stripe
+			else:
+				svg += '<rect y="4" x="%d" height="120" width="15" rx="7" fill="#fff9e4" stroke="#f9d997" stroke-width="2"/>' % stripe
+		svg += '</g><rect x="12" y="16" width="104" height="94" rx="32" fill="none" stroke="#fff4b0" stroke-width="3"/>'
+	elif kind == Board.AREA:
+		svg += '<path d="M25 36L3 19L8 58L2 78L26 88M103 36L125 19L120 58L126 78L102 88" fill="url(#ribbon)" stroke="#a96813" stroke-width="3"/><rect x="23" y="14" width="82" height="99" rx="25" fill="url(#body)" stroke="'+dark+'" stroke-width="4"/><path d="M24 43H104V57H24ZM53 15H70V111H53Z" fill="url(#ribbon)" stroke="#fff3b0" stroke-width="2"/><path d="M61 46Q24 12 39 7Q57 1 64 43Q76 0 92 11Q105 28 67 48" fill="url(#ribbon)" stroke="#ac6417" stroke-width="3"/><circle cx="64" cy="49" r="12" fill="#fff4a1" stroke="#c77b13" stroke-width="3"/>'
+	elif kind == Board.RAINBOW:
+		svg += '<circle cx="64" cy="63" r="53" fill="url(#choc)" stroke="#f4c070" stroke-width="3"/>'
+		var colors := ["#ff3d60","#38baff","#73e83a","#ffcf24","#bd62ff","#ff8f21"]
+		for n in range(31):
+			var radius := 43.0*sqrt(float(n+1)/31.0)
+			var angle := float(n)*2.399963
+			var p := Vector2(64,63)+Vector2.from_angle(angle)*radius
+			svg += '<circle cx="%.1f" cy="%.1f" r="5.3" fill="%s" stroke="#3d180b" stroke-width="1.2"/><circle cx="%.1f" cy="%.1f" r="1.8" fill="#fff" opacity=".85"/>' % [p.x,p.y,colors[n%6],p.x-1.6,p.y-1.8]
+	elif kind == Board.CROSS:
+		svg += '<path d="M64 4L82 38L118 23L105 58L125 83L88 88L64 124L42 88L3 83L23 58L10 23L46 38Z" fill="url(#body)" stroke="#ffdf76" stroke-width="4"/><path d="M27 27L51 59L29 96L64 76L100 96L77 59L101 27L64 49Z" fill="#fff6b1" stroke="#ffb51c" stroke-width="3"/><circle cx="64" cy="63" r="13" fill="#fff"/>'
+	svg += '<ellipse cx="38" cy="28" rx="18" ry="7" transform="rotate(-24 38 28)" fill="#fff" opacity=".86"/><path d="M96 12V30M87 21H105" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>'
+	var img := Image.new()
+	if img.load_svg_from_string(svg) != OK:
+		return candy_icons[art]
+	return ImageTexture.create_from_image(img)
+
 
 func make_blast() -> AudioStreamWAV:
 	var rate := 22050
@@ -1711,11 +1733,15 @@ func draw_sweet_glints() -> void:
 	for i in range(buttons.size()):
 		if not board.playable(i):
 			continue
+		var b := buttons[i]
+		if board.specials.has(i):
+			var center := b.global_position - fx.global_position + b.size/2.0
+			var pulse := 0.5 + 0.5*sin(world_time*4.5+float(i))
+			fx.draw_arc(center,b.size.x*(0.44+0.025*pulse),0.0,TAU,40,Color(1.0,0.82,0.3,0.24+0.36*pulse),2.5,true)
 		var phase := fposmod(world_time + float(i)*0.173, 4.2 if not board.specials.has(i) else 1.6)
 		if phase > 0.55:
 			continue
 		var opacity := sin(phase/0.55*PI)
-		var b := buttons[i]
 		var p := b.global_position - fx.global_position + b.size*Vector2(0.34,0.25)
 		var r := b.size.x*0.11*opacity
 		fx.draw_circle(p,r*0.65,Color(1,0.94,0.65,opacity*0.35))
