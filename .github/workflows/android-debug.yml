@@ -31,7 +31,15 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p "$HOME/.android" "$HOME/.config/godot" build/android
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          SDKMANAGER=$(find "$ANDROID_HOME" -path "*/bin/sdkmanager" -type f | sort -V | tail -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/android-tools.zip
+            unzip -q /tmp/android-tools.zip -d /tmp/android-tools
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            mv /tmp/android-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/ci"
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/ci/bin/sdkmanager"
+          fi
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
           "$ANDROID_HOME/platform-tools/adb" start-server
           test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
           keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
