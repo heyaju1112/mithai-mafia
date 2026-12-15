@@ -9,6 +9,8 @@ var path_canvas: Control
 var board = Board.new()
 var fx: Control
 var sound: AudioStreamPlayer
+var music: AudioStreamPlayer
+var power_icons: Dictionary = {}
 var tones: Dictionary = {}
 var sound_enabled := true
 const PlayerProfile = preload("res://scripts/player_profile.gd")
@@ -106,7 +108,7 @@ func _ready() -> void:
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 32)
+		margin.add_theme_constant_override("margin_" + side, 16)
 	var center := CenterContainer.new()
 	margin.add_child(center)
 	var column := VBoxContainer.new()
@@ -127,12 +129,12 @@ func _ready() -> void:
 	column.add_child(progress_bar)
 	var grid := GridContainer.new()
 	grid.columns = Board.SIZE
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
+	grid.add_theme_constant_override("h_separation", 3)
+	grid.add_theme_constant_override("v_separation", 3)
 	column.add_child(grid)
 	for i in range(Board.SIZE * Board.SIZE):
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(110, 110)
+		button.custom_minimum_size = Vector2(127, 127)
 		button.expand_icon = true
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.add_theme_font_size_override("font_size", 30)
@@ -221,14 +223,18 @@ func refresh() -> void:
 		var t: int = board.cells[i]
 		var button := buttons[i]
 		button.text = ""
-		button.icon = candy_icons[active_palette[t]]
+		button.icon = tile_texture(i)
 		button.modulate = Color(1.4, 1.4, 1.4, 0.2) if i in clearing else Color.WHITE
-		button.tooltip_text = NAMES[active_palette[t]]
+		button.tooltip_text = NAMES[active_palette[t]] + (" • Power sweet" if board.specials.has(i) else "")
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color("#633a83") if (i + floori(float(i)/8.0)) % 2 == 0 else Color("#784e96")
-		style.set_corner_radius_all(22)
+		style.bg_color = Color("#5b197e") if (i + floori(float(i)/8.0)) % 2 == 0 else Color("#8135a8")
+		style.set_corner_radius_all(13)
+		style.content_margin_left = 1
+		style.content_margin_right = 1
+		style.content_margin_top = 1
+		style.content_margin_bottom = 1
 		style.set_border_width_all(6 if i == selected else 2)
-		style.border_color = Color("#fff700") if i == selected else Color("#b493c7")
+		style.border_color = Color("#fff700") if i == selected else Color("#c96be4")
 		for state in ["normal", "hover", "pressed", "disabled"]:
 			button.add_theme_stylebox_override(state, style)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
@@ -261,7 +267,10 @@ func select_tile(index: int) -> void:
 	await animate_swap(first, index)
 	board.swap(first, index)
 	refresh()
-	var hit: Array[int] = board.matches()
+	var hit: Array[int] = board.activation_hits(first, index)
+	var activated := not hit.is_empty()
+	if not activated:
+		hit = board.matches()
 	if hit.is_empty():
 		play_sound("invalid")
 		await animate_swap(first, index)
@@ -271,19 +280,24 @@ func select_tile(index: int) -> void:
 		refresh()
 		return
 	moves -= 1
-	await resolve_hits(hit)
+	await resolve_hits(hit, index, not activated)
 
-func resolve_hits(hit: Array[int]) -> void:
+func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = false) -> void:
 	busy = true
 	combo = 0
 	while not hit.is_empty():
 		combo += 1
+		var created := -1
+		if create_power or combo > 1:
+			created = board.make_special(hit, preferred)
+			if created >= 0:
+				hit.erase(created)
 		hit = board.expand_blasts(hit)
 		score += hit.size() * points * mini(combo, 4)
-		play_sound("combo" if combo > 1 or hit.size() >= 4 else "match")
+		play_sound("blast" if hit.size() >= 8 else ("combo" if combo > 1 or hit.size() >= 4 else "match"))
 		spawn_sparks(hit)
 		clearing = hit.duplicate()
-		hint.text = "Combo x%d!" % combo
+		hint.text = "Power sweet created!" if created >= 0 else "Combo x%d!" % combo
 		refresh()
 		await get_tree().create_timer(0.18).timeout
 		board.clear_and_refill(hit)
@@ -396,10 +410,13 @@ func decorate_button(button: Button) -> void:
 	button.add_theme_font_size_override("font_size", 38)
 	for state in ["normal", "hover", "pressed"]:
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color("#c83d85") if state == "normal" else Color("#a92970")
+		style.bg_color = Color("#ed248a") if state == "normal" else Color("#bc166b")
 		style.set_corner_radius_all(32)
 		style.set_border_width_all(3)
 		style.border_color = Color("#ffcb74")
+		style.shadow_color = Color("#65146e88")
+		style.shadow_size = 8
+		style.shadow_offset = Vector2(0, 5)
 		button.add_theme_stylebox_override(state, style)
 
 func build_home() -> void:
@@ -468,6 +485,9 @@ func build_home() -> void:
 		cfg.save("user://audio.cfg")
 		if not sound_enabled:
 			sound.stop()
+			music.stop()
+		else:
+			music.play()
 	)
 
 func build_map() -> void:
@@ -828,8 +848,8 @@ func candy_sprite(index: int) -> TextureRect:
 	sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fx.add_child(sprite)
-	sprite.size = buttons[index].size - Vector2(12, 12)
-	sprite.global_position = buttons[index].global_position + Vector2(6, 6)
+	sprite.size = buttons[index].size - Vector2(4, 4)
+	sprite.global_position = buttons[index].global_position + Vector2(2, 2)
 	return sprite
 
 func animate_swap(a: int, b: int) -> void:
@@ -871,7 +891,7 @@ func animate_fall() -> void:
 	for sprite in sprites:
 		sprite.queue_free()
 	for i in indices:
-		buttons[i].icon = candy_icons[active_palette[board.cells[i]]]
+		buttons[i].icon = tile_texture(i)
 
 func spawn_sparks(hit: Array[int]) -> void:
 	for index in hit:
@@ -900,6 +920,13 @@ func build_audio() -> void:
 	tones["combo"] = make_tone([523.25, 659.25, 783.99, 1046.5], 0.065)
 	tones["invalid"] = make_tone([260.0, 190.0], 0.09)
 	tones["win"] = make_tone([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.12)
+	tones["blast"] = make_blast()
+	music = AudioStreamPlayer.new()
+	music.volume_db = -20
+	add_child(music)
+	music.stream = make_music()
+	if sound_enabled:
+		music.play()
 
 func make_tone(notes: Array, duration: float) -> AudioStreamWAV:
 	var rate := 22050
@@ -923,3 +950,83 @@ func play_sound(key: String) -> void:
 	if sound_enabled and tones.has(key):
 		sound.stream = tones[key]
 		sound.play()
+
+func tile_texture(i: int) -> Texture2D:
+	var art: int = active_palette[board.cells[i]]
+	var power: int = board.specials.get(i, 0)
+	if power == 0:
+		return candy_icons[art]
+	var key := art * 10 + power
+	if power_icons.has(key):
+		return power_icons[key]
+	var img := candy_icons[art].get_image()
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in range(h):
+		for x in range(w):
+			var p := img.get_pixel(x,y)
+			if p.a < 0.8:
+				continue
+			var mark := false
+			match power:
+				Board.ROW: mark = y % 24 < 7
+				Board.COLUMN: mark = x % 24 < 7
+				Board.AREA: mark = absi(x-floori(float(w)/2.0)) < 7 or absi(y-floori(float(h)/2.0)) < 7
+				Board.CROSS: mark = absi(x-y) < 5 or absi(x+y-w) < 5
+				Board.RAINBOW:
+					p = Color.from_hsv(fposmod(float(x+y)/65.0,1.0),0.85,1.0,p.a)
+					mark = (x%15 < 4 and y%15 < 4)
+			if mark:
+				p = p.lerp(Color("#fff7c1"),0.92)
+			img.set_pixel(x,y,p)
+	var tex := ImageTexture.create_from_image(img)
+	power_icons[key] = tex
+	return tex
+
+func make_blast() -> AudioStreamWAV:
+	var rate := 22050
+	var count := floori(float(rate)/3.0)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var gen := RandomNumberGenerator.new()
+	gen.seed = 7284
+	for i in range(count):
+		var t := float(i)/rate
+		var envelope := exp(-t*16.0)
+		var v := (gen.randf_range(-1.0,1.0)*0.5 + sin(TAU*(130.0*t-100.0*t*t))*0.5)*envelope
+		data.encode_s16(i*2,int(v*22000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	return stream
+
+func make_music() -> AudioStreamWAV:
+	# Original 16-bar instrumental motif: plucked lead, chord arpeggio and bass.
+	var melody := [72,76,79,81,79,76,74,76, 71,74,79,83,81,79,74,71, 69,72,76,79,81,76,72,76, 67,71,74,77,76,74,71,67, 72,76,84,79,81,79,76,74, 71,74,79,81,83,81,79,74, 69,72,76,81,79,76,72,69, 67,71,74,79,77,74,71,74]
+	var chords := [[48,60,64,67],[43,59,62,67],[45,57,60,64],[43,55,59,62],[48,60,64,67],[43,59,62,67],[45,57,60,64],[43,55,59,62]]
+	var rate := 22050
+	var beat := 5500
+	var length := melody.size()*beat
+	var bytes := PackedByteArray()
+	bytes.resize(length*2)
+	for i in range(length):
+		var note := floori(float(i)/beat)
+		var t := float(i%beat)/rate
+		var f := 440.0*pow(2.0,(float(melody[note])-69.0)/12.0)
+		var chord: Array = chords[floori(float(note)/8.0)]
+		var bass := 440.0*pow(2.0,(float(chord[0])-69.0)/12.0)
+		var arp := 440.0*pow(2.0,(float(chord[1+note%3])-69.0)/12.0)
+		var env := minf(1.0,t/0.009)*exp(-t*8.0)*minf(1.0,(float(beat)/rate-t)/0.02)
+		var lead := (sin(TAU*f*t)+0.35*sin(TAU*f*2.0*t)+0.12*sin(TAU*f*3.0*t))*env
+		var backing := sin(TAU*arp*t)*env*0.45 + sin(TAU*bass*t)*env*0.42
+		var tick := sin(TAU*950.0*t)*exp(-t*65.0)*minf(1.0,t/0.004)*0.12
+		bytes.encode_s16(i*2,int(clampf((lead+backing+tick)*0.35,-1.0,1.0)*28000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = bytes
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = length
+	return stream
