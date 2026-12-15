@@ -1,0 +1,96 @@
+extends RefCounted
+
+const MAX_LIVES := 3
+const INTERVAL := 1800
+const SPIN_INTERVAL := 86400
+const SAVE_PATH := "user://rewards.cfg"
+const PRIZES := ["50 coins", "100 coins", "1 life", "1 hammer", "1 shuffle", "5 extra moves"]
+
+var lives := MAX_LIVES
+var coins := 0
+var next_life := 0
+var next_spin := 0
+var hammer := 0
+var shuffle := 0
+var extra_moves := 0
+
+func now() -> int:
+	return int(Time.get_unix_time_from_system())
+
+func load_state() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) == OK:
+		lives = clampi(int(cfg.get_value("reward", "lives", MAX_LIVES)), 0, MAX_LIVES)
+		coins = maxi(0, int(cfg.get_value("reward", "coins", 0)))
+		next_life = maxi(0, int(cfg.get_value("reward", "next_life", 0)))
+		next_spin = maxi(0, int(cfg.get_value("reward", "next_spin", 0)))
+		hammer = maxi(0, int(cfg.get_value("reward", "hammer", 0)))
+		shuffle = maxi(0, int(cfg.get_value("reward", "shuffle", 0)))
+		extra_moves = maxi(0, int(cfg.get_value("reward", "extra_moves", 0)))
+	recover()
+
+func save_state() -> void:
+	var cfg := ConfigFile.new()
+	for key in ["lives", "coins", "next_life", "next_spin", "hammer", "shuffle", "extra_moves"]:
+		cfg.set_value("reward", key, get(key))
+	var err := cfg.save(SAVE_PATH)
+	if err != OK:
+		push_warning("Reward save failed: %s" % err)
+
+func recover() -> void:
+	if lives >= MAX_LIVES:
+		return
+	var t := now()
+	if next_life <= 0:
+		next_life = t + INTERVAL
+		save_state()
+		return
+	if t < next_life:
+		return
+	var count := 1 + floori(float(t - next_life) / INTERVAL)
+	lives = mini(MAX_LIVES, lives + count)
+	next_life = 0 if lives == MAX_LIVES else next_life + count * INTERVAL
+	save_state()
+
+func lose_life() -> void:
+	recover()
+	if lives <= 0:
+		return
+	if lives == MAX_LIVES:
+		next_life = now() + INTERVAL
+	lives -= 1
+	save_state()
+
+func add_life() -> bool:
+	recover()
+	if lives >= MAX_LIVES:
+		return false
+	lives += 1
+	if lives == MAX_LIVES:
+		next_life = 0
+	save_state()
+	return true
+
+func grant_win() -> void:
+	coins += 50
+	save_state()
+
+func spin() -> int:
+	recover()
+	if now() < next_spin:
+		return -1
+	var index := randi_range(0, PRIZES.size() - 1)
+	next_spin = now() + SPIN_INTERVAL
+	match index:
+		0: coins += 50
+		1: coins += 100
+		2:
+			if lives < MAX_LIVES:
+				add_life()
+			else:
+				coins += 50
+		3: hammer += 1
+		4: shuffle += 1
+		5: extra_moves += 1
+	save_state()
+	return index
