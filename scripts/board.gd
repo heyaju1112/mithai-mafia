@@ -5,6 +5,12 @@ const TYPES := 6
 var cells: Array[int] = []
 var rng := RandomNumberGenerator.new()
 var fall_sources: Dictionary = {}
+var specials: Dictionary = {}
+const ROW := 1
+const COLUMN := 2
+const AREA := 3
+const RAINBOW := 4
+const CROSS := 5
 
 func start(seed_value: int = -1) -> void:
 	if seed_value == -1:
@@ -14,6 +20,7 @@ func start(seed_value: int = -1) -> void:
 	shuffle_board()
 
 func shuffle_board() -> void:
+	specials.clear()
 	while true:
 		cells.clear()
 		for y in range(SIZE):
@@ -40,6 +47,14 @@ func swap(a: int, b: int) -> void:
 	var t := cells[a]
 	cells[a] = cells[b]
 	cells[b] = t
+	var pa: int = specials.get(a, 0)
+	var pb: int = specials.get(b, 0)
+	specials.erase(a)
+	specials.erase(b)
+	if pa > 0:
+		specials[b] = pa
+	if pb > 0:
+		specials[a] = pb
 
 func matches() -> Array[int]:
 	var found: Dictionary = {}
@@ -73,7 +88,7 @@ func has_move() -> bool:
 			if not adjacent(i, j):
 				continue
 			swap(i, j)
-			var valid := not matches().is_empty()
+			var valid := not matches().is_empty() or can_activate(i, j)
 			swap(i, j)
 			if valid:
 				return true
@@ -81,8 +96,11 @@ func has_move() -> bool:
 
 func clear_and_refill(hit: Array[int]) -> void:
 	fall_sources.clear()
+	var old_powers := specials.duplicate()
+	specials.clear()
 	for i in hit:
 		cells[i] = -1
+		old_powers.erase(i)
 	for x in range(SIZE):
 		var write := SIZE-1
 		for y in range(SIZE-1, -1, -1):
@@ -90,6 +108,8 @@ func clear_and_refill(hit: Array[int]) -> void:
 			if t >= 0:
 				cells[write*SIZE+x] = t
 				fall_sources[write*SIZE+x] = y
+				if old_powers.has(y*SIZE+x):
+					specials[write*SIZE+x] = old_powers[y*SIZE+x]
 				write -= 1
 		var spawn_y := -1
 		while write >= 0:
@@ -98,34 +118,102 @@ func clear_and_refill(hit: Array[int]) -> void:
 			cells[write*SIZE+x] = rng.randi_range(0, TYPES-1)
 			write -= 1
 
-# Four-in-a-row triggers an immediate line blast; five clears its colour.
+# A special candy is retained until a later match or deliberate activation.
+func can_activate(a: int, b: int) -> bool:
+	return specials.has(a) or specials.has(b)
+
+func activation_hits(a: int, b: int) -> Array[int]:
+	var hit: Array[int] = []
+	var pa: int = specials.get(a, 0)
+	var pb: int = specials.get(b, 0)
+	if pa == 0 and pb == 0:
+		return hit
+	if pa > 0 and pb > 0:
+		if pa == RAINBOW or pb == RAINBOW:
+			for i in range(cells.size()):
+				hit.append(i)
+		else:
+			var row := floori(float(b)/SIZE)
+			var col := b % SIZE
+			for i in range(cells.size()):
+				if absi(floori(float(i)/SIZE)-row) <= 1 or absi(i%SIZE-col) <= 1:
+					hit.append(i)
+		return hit
+	var powered := a if pa > 0 else b
+	var other := b if pa > 0 else a
+	if int(specials[powered]) == RAINBOW:
+		var color := cells[other]
+		for i in range(cells.size()):
+			if cells[i] == color:
+				hit.append(i)
+	if not powered in hit:
+		hit.append(powered)
+	return hit
+
+func line_length(i: int, step: int) -> int:
+	var total := 1
+	for sign_value in [-1, 1]:
+		var j: int = i + step * sign_value
+		while j >= 0 and j < cells.size() and (step == SIZE or floori(float(j)/SIZE) == floori(float(i)/SIZE)) and cells[j] == cells[i]:
+			total += 1
+			j += step * sign_value
+	return total
+
+func square_at(i: int) -> bool:
+	var row := floori(float(i)/SIZE)
+	var col := i % SIZE
+	for y in range(maxi(0,row-1),mini(SIZE-1,row+1)):
+		for x in range(maxi(0,col-1),mini(SIZE-1,col+1)):
+			var j := y*SIZE+x
+			if cells[j] == cells[i] and cells[j+1] == cells[i] and cells[j+SIZE] == cells[i] and cells[j+SIZE+1] == cells[i]:
+				return true
+	return false
+
+func make_special(hit: Array[int], preferred: int = -1) -> int:
+	var chosen := -1
+	var power := 0
+	for i in hit:
+		if specials.has(i):
+			continue
+		var h := line_length(i, 1)
+		var v := line_length(i, SIZE)
+		var kind := 0
+		if h >= 5 or v >= 5:
+			kind = RAINBOW
+		elif h >= 3 and v >= 3:
+			kind = CROSS
+		elif square_at(i):
+			kind = AREA
+		elif h >= 4:
+			kind = ROW
+		elif v >= 4:
+			kind = COLUMN
+		if kind > 0 and (chosen < 0 or i == preferred or (chosen != preferred and kind > power)):
+			chosen = i
+			power = kind
+	if chosen >= 0:
+		specials[chosen] = power
+	return chosen
+
 func expand_blasts(hit: Array[int]) -> Array[int]:
 	var expanded: Dictionary = {}
+	var queue: Array[int] = hit.duplicate()
 	for i in hit:
 		expanded[i] = true
-	for i in hit:
-		var t := cells[i]
-		if i % SIZE < SIZE - 1 and i < SIZE * (SIZE - 1) and cells[i+1] == t and cells[i+SIZE] == t and cells[i+SIZE+1] == t:
-			var row := floori(float(i)/SIZE)
-			var col := i % SIZE
-			for y in range(maxi(0,row-1),mini(SIZE,row+3)):
-				for x in range(maxi(0,col-1),mini(SIZE,col+3)):
-					expanded[y*SIZE+x] = true
-		for step in [1, SIZE]:
-			var run: Array[int] = [i]
-			var j: int = i + step
-			while j < cells.size() and (step == SIZE or floori(float(j)/SIZE) == floori(float(i)/SIZE)) and cells[j] == t:
-				run.append(j)
-				j += step
-			if run.size() >= 5:
-				for k in range(cells.size()):
-					if cells[k] == t:
-						expanded[k] = true
-			elif run.size() == 4:
-				for k in range(SIZE):
-					var index: int = floori(float(i)/SIZE)*SIZE+k if step == 1 else k*SIZE+i%SIZE
-					expanded[index] = true
-	var result: Array[int] = []
-	for i in expanded:
-		result.append(i)
-	return result
+	var cursor := 0
+	while cursor < queue.size():
+		var i := queue[cursor]
+		cursor += 1
+		var power: int = specials.get(i, 0)
+		if power == 0:
+			continue
+		var row := floori(float(i)/SIZE)
+		var col := i % SIZE
+		for j in range(cells.size()):
+			var dy := absi(floori(float(j)/SIZE)-row)
+			var dx := absi(j%SIZE-col)
+			var clear := (power == ROW and dy == 0) or (power == COLUMN and dx == 0) or (power == AREA and dx <= 1 and dy <= 1) or (power == CROSS and (dx == 0 or dy == 0)) or (power == RAINBOW and cells[j] == cells[i])
+			if clear and not expanded.has(j):
+				expanded[j] = true
+				queue.append(j)
+	return queue
