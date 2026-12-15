@@ -4,6 +4,7 @@ const SIZE := 8
 const TYPES := 6
 var cells: Array[int] = []
 var rng := RandomNumberGenerator.new()
+var fall_sources: Dictionary = {}
 
 func start(seed_value: int = -1) -> void:
 	if seed_value == -1:
@@ -70,6 +71,7 @@ func has_move() -> bool:
 	return false
 
 func clear_and_refill(hit: Array[int]) -> void:
+	fall_sources.clear()
 	for i in hit:
 		cells[i] = -1
 	for x in range(SIZE):
@@ -78,8 +80,12 @@ func clear_and_refill(hit: Array[int]) -> void:
 			var t := cells[y*SIZE+x]
 			if t >= 0:
 				cells[write*SIZE+x] = t
+				fall_sources[write*SIZE+x] = y
 				write -= 1
+		var spawn_y := -1
 		while write >= 0:
+			fall_sources[write*SIZE+x] = spawn_y
+			spawn_y -= 1
 			cells[write*SIZE+x] = rng.randi_range(0, TYPES-1)
 			write -= 1
 
