@@ -82,3 +82,29 @@ func clear_and_refill(hit: Array[int]) -> void:
 		while write >= 0:
 			cells[write*SIZE+x] = rng.randi_range(0, TYPES-1)
 			write -= 1
+
+# Four-in-a-row triggers an immediate line blast; five clears its colour.
+func expand_blasts(hit: Array[int]) -> Array[int]:
+	var expanded: Dictionary = {}
+	for i in hit:
+		expanded[i] = true
+	for i in hit:
+		var t := cells[i]
+		for step in [1, SIZE]:
+			var run: Array[int] = [i]
+			var j: int = i + step
+			while j < cells.size() and (step == SIZE or floori(float(j)/SIZE) == floori(float(i)/SIZE)) and cells[j] == t:
+				run.append(j)
+				j += step
+			if run.size() >= 5:
+				for k in range(cells.size()):
+					if cells[k] == t:
+						expanded[k] = true
+			elif run.size() == 4:
+				for k in range(SIZE):
+					var index: int = floori(float(i)/SIZE)*SIZE+k if step == 1 else k*SIZE+i%SIZE
+					expanded[index] = true
+	var result: Array[int] = []
+	for i in expanded:
+		result.append(i)
+	return result
