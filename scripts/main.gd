@@ -69,6 +69,7 @@ var clearing: Array[int] = []
 var moves := 25
 var score := 0
 var objective_mode := 0
+var ingredient_icon: Texture2D
 var collect_type := 0
 var collected := 0
 var collect_goal := 0
@@ -95,6 +96,7 @@ func _ready() -> void:
 		highest = clampi(int(save.get_value("progress", "highest", 1)), 1, 20)
 	level = highest
 	build_icons()
+	build_ingredient_icon()
 	build_booster_icons()
 	build_audio()
 	var background := ColorRect.new()
@@ -253,11 +255,17 @@ func refresh() -> void:
 	for i in range(buttons.size()):
 		var t: int = board.cells[i]
 		var button := buttons[i]
+		button.modulate = Color.WHITE
+		if not board.playable(i):
+			button.icon = null
+			button.modulate.a = 0.0
+			button.disabled = true
+			continue
 		button.text = ""
 		button.icon = tile_texture(i)
 		button.add_theme_color_override("icon_disabled_color", Color.WHITE)
 		button.modulate = Color(1.4, 1.4, 1.4, 0.2) if i in clearing else Color.WHITE
-		button.tooltip_text = NAMES[active_palette[t]] + (" • Power sweet" if board.specials.has(i) else "")
+		button.tooltip_text = "Deliver to bottom" if t == Board.INGREDIENT else NAMES[active_palette[t]] + (" • Power sweet" if board.specials.has(i) else "")
 		var style := StyleBoxFlat.new()
 		style.bg_color = Color("#5b197e") if (i + floori(float(i)/8.0)) % 2 == 0 else Color("#8135a8")
 		style.set_corner_radius_all(13)
@@ -282,9 +290,11 @@ func refresh() -> void:
 	update_rewards()
 
 func select_tile(index: int) -> void:
-	if busy or ended:
+	if not board.playable(index) or busy or ended:
 		return
 	if hammer_armed:
+		if board.cells[index] == Board.INGREDIENT:
+			return
 		hammer_armed = false
 		if rewards.hammer > 0:
 			rewards.hammer -= 1
@@ -393,6 +403,9 @@ func load_level() -> void:
 	clearing.clear()
 	moves = 25 - floori(float(level - 1) / 4.0)
 	target = 600 + (level - 1) * 65
+	var shape := 0 if level <= 5 else 1 + floori(float(level-6)/3.0) % 3
+	var drop_goal := 2 + floori(float(level)/10.0) if level in [6,11,16,20] else 0
+	board.configure(shape, drop_goal)
 	board.start()
 	configure_objective()
 	hint.text = "Match sweets or combine powers!"
@@ -405,7 +418,7 @@ func advance_level() -> void:
 
 func tile_at(pos: Vector2) -> int:
 	for i in range(buttons.size()):
-		if buttons[i].get_global_rect().has_point(pos):
+		if board.playable(i) and buttons[i].get_global_rect().has_point(pos):
 			return i
 	return -1
 
@@ -1002,6 +1015,10 @@ func play_sound(key: String) -> void:
 		sound.play()
 
 func tile_texture(i: int) -> Texture2D:
+	if board.cells[i] == Board.INGREDIENT:
+		return ingredient_icon
+	if not board.playable(i):
+		return null
 	var art: int = active_palette[board.cells[i]]
 	var power: int = board.specials.get(i, 0)
 	if power == 0:
@@ -1267,15 +1284,19 @@ func configure_objective() -> void:
 	collect_goal = 0
 	blocker_goal = 0
 	collect_type = (level - 1) % Board.TYPES
-	objective_mode = 0 if level <= 2 else (level - 2) % 4
+	objective_mode = 4 if board.ingredient_goal > 0 else (0 if level <= 2 else (level - 2) % 4)
 	if objective_mode == 1:
 		collect_goal = 12 + level
 		moves = 26 + floori(float(level)/6.0)
+	elif objective_mode == 4:
+		moves = 32
 	elif objective_mode >= 2:
 		var positions: Array[int] = [18,19,20,21,26,27,28,29,34,35,36,37,42,43,44,45,9,14,49,54]
 		var count := mini(20, 5 + floori(float(level)/2.0))
 		for k in range(count):
 			var index := positions[(k + level * 3) % positions.size()]
+			if not board.playable(index):
+				continue
 			var layers := 2 if objective_mode == 3 and k % 3 == 0 else 1
 			blockers[index] = layers
 			blocker_goal += layers
@@ -1293,6 +1314,8 @@ func apply_objective_hits(hit: Array[int]) -> void:
 				blockers[i] = layers
 
 func objective_total() -> int:
+	if objective_mode == 4:
+		return board.ingredient_goal
 	if objective_mode == 1:
 		return collect_goal
 	if objective_mode >= 2:
@@ -1300,6 +1323,8 @@ func objective_total() -> int:
 	return target
 
 func objective_progress() -> int:
+	if objective_mode == 4:
+		return board.delivered
 	if objective_mode == 1:
 		return mini(collected,collect_goal)
 	if objective_mode >= 2:
@@ -1313,8 +1338,18 @@ func objective_complete() -> bool:
 	return objective_progress() >= objective_total()
 
 func objective_text() -> String:
+	if objective_mode == 4:
+		return "Deliver golden mangoes: %d / %d" % [board.delivered,board.ingredient_goal]
 	if objective_mode == 1:
 		return "Collect %s: %d / %d" % [NAMES[active_palette[collect_type]],objective_progress(),collect_goal]
 	if objective_mode >= 2:
 		return "%s layers: %d / %d" % ["Ice" if objective_mode == 2 else "Chocolate",objective_progress(),blocker_goal]
 	return "Target score: %d / %d" % [score,target]
+
+func build_ingredient_icon() -> void:
+	var img := Image.new()
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 112 112"><defs><radialGradient id="g" cx="30%" cy="23%" r="85%"><stop stop-color="#fffab1"/><stop offset=".4" stop-color="#ffd735"/><stop offset="1" stop-color="#d9750a"/></radialGradient></defs><ellipse cx="56" cy="103" rx="37" ry="6" fill="#532534" opacity=".35"/><path d="M53 16C87 9 106 35 98 62C90 90 57 108 30 93C2 78 10 48 28 31Z" fill="url(#g)" stroke="#bc790c" stroke-width="3"/><path d="M54 19Q61 0 84 7Q78 25 54 19Z" fill="#4ac935" stroke="#248a29" stroke-width="2"/><path d="M27 50Q32 31 48 28" fill="none" stroke="#fff8c3" stroke-width="7" stroke-linecap="round"/><path d="M56 59V84M44 73L56 87L68 73" stroke="#fff9d5" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
+	if img.load_svg_from_string(svg) == OK:
+		ingredient_icon = ImageTexture.create_from_image(img)
+	else:
+		ingredient_icon = candy_icons[6]
