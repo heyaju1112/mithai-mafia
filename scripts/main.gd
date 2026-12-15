@@ -7,8 +7,6 @@ var board = Board.new()
 const AuthClient = preload("res://scripts/auth.gd")
 var auth = AuthClient.new()
 var account_panel: CenterContainer
-var email_field: LineEdit
-var password_field: LineEdit
 var account_status: Label
 var account_buttons: Array[Button] = []
 const Rewards = preload("res://scripts/rewards.gd")
@@ -609,25 +607,15 @@ func build_account() -> void:
 	account_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var col := VBoxContainer.new()
 	col.custom_minimum_size.x = 740
-	col.add_theme_constant_override("separation", 24)
+	col.add_theme_constant_override("separation", 32)
 	account_panel.add_child(col)
-	col.add_child(make_label("PLAYER ACCOUNT", 64))
-	email_field = LineEdit.new()
-	email_field.placeholder_text = "Email address"
-	email_field.custom_minimum_size.y = 88
-	email_field.add_theme_font_size_override("font_size", 32)
-	col.add_child(email_field)
-	password_field = LineEdit.new()
-	password_field.placeholder_text = "Password"
-	password_field.secret = true
-	password_field.custom_minimum_size.y = 88
-	password_field.add_theme_font_size_override("font_size", 32)
-	col.add_child(password_field)
+	col.add_child(make_label("MITTAI CRUSH", 76))
+	col.add_child(make_label("Sign in with your Google account", 36))
 	account_status = make_label("", 30)
 	account_status.custom_minimum_size.x = 740
 	account_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(account_status)
-	for action in ["Sign in", "Create account", "Reset password", "Sign out", "Google Sign-In"]:
+	for action in ["Continue with Google", "Sign out"]:
 		var b := Button.new()
 		b.text = action
 		decorate_button(b)
@@ -635,12 +623,11 @@ func build_account() -> void:
 		account_buttons.append(b)
 		b.pressed.connect(account_action.bind(action))
 	var back := Button.new()
-	back.text = "Continue to game"
+	back.text = "Continue as guest (test build)"
 	decorate_button(back)
 	col.add_child(back)
 	back.pressed.connect(func():
 		if not auth.busy:
-			password_field.clear()
 			account_panel.hide()
 			show_home()
 	)
@@ -653,16 +640,10 @@ func show_account() -> void:
 
 func refresh_account() -> void:
 	var signed_in: bool = not auth.uid.is_empty()
-	email_field.editable = not auth.busy and not signed_in
-	password_field.editable = not auth.busy and not signed_in
-	for i in range(account_buttons.size()):
-		account_buttons[i].disabled = auth.busy or (not signed_in if i == 3 else (signed_in or not auth.configured() or i == 4))
-	if signed_in:
-		account_status.text = "Signed in as " + auth.email + " • Progress is still local."
-	elif not auth.configured():
-		account_status.text = "Account service not configured. Guest play is available."
-	else:
-		account_status.text = "Sign in or create your account."
+	# Disabled until the native Google account picker is connected.
+	account_buttons[0].disabled = true
+	account_buttons[1].disabled = auth.busy or not signed_in
+	account_status.text = "Signed in as " + auth.email if signed_in else "Google sign-in is not connected in this test build."
 
 func account_action(action: String) -> void:
 	if auth.busy:
@@ -670,27 +651,3 @@ func account_action(action: String) -> void:
 	if action == "Sign out":
 		auth.sign_out()
 		refresh_account()
-		return
-	if action == "Google Sign-In":
-		return
-	var address := email_field.text.strip_edges()
-	if not address.contains("@"):
-		account_status.text = "Enter a valid email address."
-		return
-	if action != "Reset password" and password_field.text.length() < 6:
-		account_status.text = "Password must contain at least six characters."
-		return
-	for b in account_buttons:
-		b.disabled = true
-	account_status.text = "Connecting..."
-	var result: Dictionary
-	if action == "Reset password":
-		result = await auth.reset_password(address)
-	else:
-		result = await auth.authenticate(address, password_field.text, action == "Create account")
-	password_field.clear()
-	refresh_account()
-	if result.has("error"):
-		account_status.text = str(result["error"])
-	elif action == "Reset password":
-		account_status.text = "If the account is eligible, check your email for reset instructions."
