@@ -116,6 +116,8 @@ func _ready() -> void:
 	build_icons()
 	for index in [0,1,2,3,4,5,11]:
 		candy_icons[index] = premium["sweet_%d" % index]
+	for art in range(candy_icons.size()):
+		candy_icons[art] = polish_sweet(candy_icons[art])
 	build_ingredient_icon()
 	build_booster_icons()
 	booster_icons["Hammer"] = premium["hammer"]
@@ -264,6 +266,7 @@ func _ready() -> void:
 	add_child(fx)
 	fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fx.draw.connect(draw_move_hint)
+	fx.draw.connect(draw_sweet_glints)
 	var timer := Timer.new()
 	timer.wait_time = 1.0
 	add_child(timer)
@@ -386,6 +389,7 @@ func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = fal
 		apply_objective_hits(hit)
 		score += hit.size() * points * mini(combo, 4)
 		play_sound("blast" if hit.size() >= 8 else ("combo" if combo > 1 or hit.size() >= 4 else "match"))
+		spawn_power_beams(hit)
 		spawn_sparks(hit)
 		clearing = hit.duplicate()
 		hint.text = "Power sweet created!" if created >= 0 else "Combo x%d!" % combo
@@ -1106,13 +1110,16 @@ func tile_texture(i: int) -> Texture2D:
 				continue
 			var mark := false
 			match power:
-				Board.ROW: mark = y % 52 < 14
-				Board.COLUMN: mark = x % 52 < 14
+				Board.ROW: mark = y % 64 < 22
+				Board.COLUMN: mark = x % 64 < 22
 				Board.AREA: mark = absi(x-floori(float(w)/2.0)) < 7 or absi(y-floori(float(h)/2.0)) < 7
 				Board.CROSS: mark = absi(x-y) < 5 or absi(x+y-w) < 5
 				Board.RAINBOW:
-					p = Color.from_hsv(fposmod(float(x+y)/150.0,1.0),0.85,1.0,p.a)
-					mark = (x%15 < 4 and y%15 < 4)
+					p = Color("#582916").lightened(0.35 * (1.0 - float(y)/float(h)))
+					var dot := Vector2(float(x % 40 - 20), float(y % 40 - 20))
+					if dot.length() < 10.0:
+						p = Color.from_hsv(fposmod(float(x / 40 + y / 40 * 3) * 0.17, 1.0), 0.82, 1.0)
+					mark = false
 			if mark:
 				p = p.lerp(Color("#fff7c1"),0.92)
 			img.set_pixel(x,y,p)
@@ -1277,6 +1284,8 @@ func _process(delta: float) -> void:
 	if is_instance_valid(sparkle_canvas):
 		sparkle_canvas.queue_redraw()
 	update_move_hint()
+	if is_instance_valid(fx) and is_instance_valid(game_panel) and game_panel.is_visible_in_tree():
+		fx.queue_redraw()
 
 func make_reward_hud() -> Control:
 	var hud := Control.new()
@@ -1673,3 +1682,77 @@ func spawn_confetti(card: Control) -> void:
 		t.tween_property(piece,"rotation",piece.rotation+TAU*2,1.2)
 		t.tween_property(piece,"modulate:a",0.0,1.2)
 		t.chain().tween_callback(piece.queue_free)
+
+# Strong specular highlights are baked once, not recalculated during play.
+func polish_sweet(texture: Texture2D) -> Texture2D:
+	var img := texture.get_image()
+	if img.is_compressed():
+		img.decompress()
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in range(h):
+		for x in range(w):
+			var p := img.get_pixel(x,y)
+			if p.a < 0.15:
+				continue
+			var uv := Vector2(float(x)/float(w), float(y)/float(h))
+			var alpha := p.a
+			var hsv := Color.from_hsv(p.h, minf(1.0,p.s*1.18), clampf(p.v*1.08,0.0,1.0),alpha)
+			var shine := Vector2((uv.x-0.34)/0.22,(uv.y-0.24)/0.10).length_squared()
+			var rim := Vector2((uv.x-0.70)/0.19,(uv.y-0.72)/0.07).length_squared()
+			p = hsv.lerp(Color(1.0,0.98,0.94,alpha),0.84*exp(-shine*2.0))
+			p = p.lerp(Color(1.0,0.86,0.71,alpha),0.32*exp(-rim*2.0))
+			img.set_pixel(x,y,p)
+	return ImageTexture.create_from_image(img)
+
+func draw_sweet_glints() -> void:
+	if not is_instance_valid(game_panel) or not game_panel.is_visible_in_tree() or busy or ended:
+		return
+	for i in range(buttons.size()):
+		if not board.playable(i):
+			continue
+		var phase := fposmod(world_time + float(i)*0.173, 4.2 if not board.specials.has(i) else 1.6)
+		if phase > 0.55:
+			continue
+		var opacity := sin(phase/0.55*PI)
+		var b := buttons[i]
+		var p := b.global_position - fx.global_position + b.size*Vector2(0.34,0.25)
+		var r := b.size.x*0.11*opacity
+		fx.draw_circle(p,r*0.65,Color(1,0.94,0.65,opacity*0.35))
+		fx.draw_line(p-Vector2(r,0),p+Vector2(r,0),Color(1,1,1,opacity),3.0,true)
+		fx.draw_line(p-Vector2(0,r),p+Vector2(0,r),Color(1,1,1,opacity),3.0,true)
+
+func spawn_power_beams(hit: Array[int]) -> void:
+	for i in hit:
+		var kind: int = board.specials.get(i,0)
+		if kind == 0:
+			continue
+		var b := buttons[i]
+		var center := b.global_position + b.size/2.0 - fx.global_position
+		var first := buttons[0].global_position - fx.global_position
+		var last := buttons[63].global_position + buttons[63].size - fx.global_position
+		var targets: Array[Vector2] = []
+		if kind == Board.ROW or kind == Board.CROSS:
+			targets.append(Vector2(first.x,center.y))
+			targets.append(Vector2(last.x,center.y))
+		if kind == Board.COLUMN or kind == Board.CROSS:
+			targets.append(Vector2(center.x,first.y))
+			targets.append(Vector2(center.x,last.y))
+		if kind == Board.RAINBOW:
+			for j in hit:
+				if j != i and targets.size() < 32:
+					targets.append(buttons[j].global_position + buttons[j].size/2.0 - fx.global_position)
+		if kind == Board.AREA:
+			for k in range(8):
+				targets.append(center+Vector2.from_angle(float(k)*TAU/8.0)*b.size.x*1.4)
+		for endpoint in targets:
+			var line := Line2D.new()
+			line.width = 16.0
+			line.default_color = Color("#fff4a0")
+			line.antialiased = true
+			line.add_point(center)
+			line.add_point(endpoint)
+			fx.add_child(line)
+			var tween := create_tween()
+			tween.tween_property(line,"modulate:a",0.0,0.32)
+			tween.tween_callback(line.queue_free)
