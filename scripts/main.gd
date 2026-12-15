@@ -5,6 +5,14 @@ const COLORS = [Color("#f5a623"), Color("#ee7733"), Color("#e6e0bd"), Color("#99
 const NAMES = ["Laddoo", "Jalebi", "Kaju", "Jamun", "Barfi", "Rasgulla"]
 var board = Board.new()
 var selected := -1
+var level := 1
+var highest := 1
+var combo := 0
+var pointer_start := Vector2.ZERO
+var pointer_tile := -1
+var next_button: Button
+var level_label: Label
+var clearing: Array[int] = []
 var moves := 25
 var score := 0
 var target := 1500
@@ -16,11 +24,10 @@ var status: Label
 var hint: Label
 
 func _ready() -> void:
-	var data = JSON.parse_string(FileAccess.get_file_as_string("res://levels/level_001.json"))
-	if data is Dictionary:
-		moves = int(data.get("moves", 25))
-		target = int(data.get("target_score", 1500))
-		points = int(data.get("points_per_tile", 10))
+	var save := ConfigFile.new()
+	if save.load("user://progress.cfg") == OK:
+		highest = clampi(int(save.get_value("progress", "highest", 1)), 1, 20)
+	level = highest
 	var margin := MarginContainer.new()
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -31,9 +38,10 @@ func _ready() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 24)
 	center.add_child(column)
-	var title := make_label("MITHAI MAFIA", 72)
+	var title := make_label("MITTAI CRUSH", 72)
 	column.add_child(title)
-	column.add_child(make_label("Join the Sweet Gang!  |  Level 1", 34))
+	level_label = make_label("", 34)
+	column.add_child(level_label)
 	status = make_label("", 36)
 	column.add_child(status)
 	var grid := GridContainer.new()
@@ -46,7 +54,7 @@ func _ready() -> void:
 		button.custom_minimum_size = Vector2(116, 116)
 		button.add_theme_font_size_override("font_size", 30)
 		button.focus_mode = Control.FOCUS_NONE
-		button.pressed.connect(select_tile.bind(i))
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		grid.add_child(button)
 		buttons.append(button)
 	hint = make_label("", 32)
@@ -58,9 +66,13 @@ func _ready() -> void:
 	restart.add_theme_font_size_override("font_size", 36)
 	restart.pressed.connect(restart_level)
 	column.add_child(restart)
-	board.start()
-	hint.text = "Tap two neighboring sweets to match three."
-	refresh()
+	next_button = Button.new()
+	next_button.text = "Next level"
+	next_button.custom_minimum_size.y = 100
+	next_button.add_theme_font_size_override("font_size", 36)
+	next_button.pressed.connect(advance_level)
+	column.add_child(next_button)
+	load_level()
 
 func make_label(value: String, font_size: int) -> Label:
 	var label := Label.new()
@@ -71,11 +83,14 @@ func make_label(value: String, font_size: int) -> Label:
 	return label
 
 func refresh() -> void:
+	level_label.text = "Sweet Adventure  |  Level %d / 20" % level
 	status.text = "Score %d / %d     Moves %d" % [score, target, moves]
+	next_button.visible = ended and score >= target and level < 20
 	for i in range(buttons.size()):
 		var t: int = board.cells[i]
 		var button := buttons[i]
-		button.text = ["L", "J", "K", "G", "B", "R"][t]
+		button.text = ["●", "◆", "■", "♥", "★", "⬟"][t]
+		button.modulate = Color(1, 1, 1, 0.2) if i in clearing else Color.WHITE
 		button.tooltip_text = NAMES[t]
 		var style := StyleBoxFlat.new()
 		style.bg_color = COLORS[t]
@@ -109,16 +124,32 @@ func select_tile(index: int) -> void:
 		refresh()
 		return
 	busy = true
+	combo = 0
 	moves -= 1
 	while not hit.is_empty():
-		score += hit.size() * points
+		combo += 1
+		hit = board.expand_blasts(hit)
+		score += hit.size() * points * mini(combo, 4)
+		clearing = hit.duplicate()
+		hint.text = "Combo x%d!" % combo
 		refresh()
 		await get_tree().create_timer(0.18).timeout
 		board.clear_and_refill(hit)
+		clearing.clear()
+		refresh()
+		await get_tree().create_timer(0.12).timeout
 		hit = board.matches()
+		if combo >= 50 and not hit.is_empty():
+			board.shuffle_board()
+			break
 	if score >= target:
 		ended = true
 		hint.text = "Level complete! Sweet victory!"
+		if level < 20:
+			highest = maxi(highest, level + 1)
+			var save := ConfigFile.new()
+			save.set_value("progress", "highest", highest)
+			save.save("user://progress.cfg")
 	elif moves <= 0:
 		ended = true
 		hint.text = "Out of moves. Restart to try again."
@@ -133,4 +164,53 @@ func select_tile(index: int) -> void:
 func restart_level() -> void:
 	if busy:
 		return
-	get_tree().reload_current_scene()
+	load_level()
+
+func load_level() -> void:
+	selected = -1
+	score = 0
+	combo = 0
+	busy = false
+	ended = false
+	clearing.clear()
+	moves = 25 - floori(float(level - 1) / 4.0)
+	target = 600 + (level - 1) * 65
+	board.start()
+	hint.text = "Tap neighboring sweets or swipe to match three."
+	refresh()
+
+func advance_level() -> void:
+	if ended and score >= target and level < 20:
+		level += 1
+		load_level()
+
+func tile_at(pos: Vector2) -> int:
+	for i in range(buttons.size()):
+		if buttons[i].get_global_rect().has_point(pos):
+			return i
+	return -1
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton) or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if event.pressed:
+		pointer_start = event.position
+		pointer_tile = tile_at(event.position) if not busy and not ended else -1
+		return
+	var first := pointer_tile
+	pointer_tile = -1
+	if first < 0 or busy or ended:
+		return
+	var delta: Vector2 = event.position - pointer_start
+	if delta.length() < 40.0:
+		select_tile(first)
+		return
+	var second := first
+	if absf(delta.x) > absf(delta.y):
+		second += 1 if delta.x > 0 else -1
+	else:
+		second += Board.SIZE if delta.y > 0 else -Board.SIZE
+	if board.adjacent(first, second):
+		selected = first
+		select_tile(second)
+
