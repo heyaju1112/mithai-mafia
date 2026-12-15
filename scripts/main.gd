@@ -610,7 +610,7 @@ func build_account() -> void:
 	col.add_theme_constant_override("separation", 32)
 	account_panel.add_child(col)
 	col.add_child(make_label("MITTAI CRUSH", 76))
-	col.add_child(make_label("Sign in with your Google account", 36))
+	col.add_child(make_label("Sign in with Google or play as a guest", 36))
 	account_status = make_label("", 30)
 	account_status.custom_minimum_size.x = 740
 	account_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -623,7 +623,7 @@ func build_account() -> void:
 		account_buttons.append(b)
 		b.pressed.connect(account_action.bind(action))
 	var back := Button.new()
-	back.text = "Continue as guest (test build)"
+	back.text = "Continue as Guest"
 	decorate_button(back)
 	col.add_child(back)
 	back.pressed.connect(func():
@@ -643,7 +643,7 @@ func refresh_account() -> void:
 	# Disabled until the native Google account picker is connected.
 	account_buttons[0].disabled = true
 	account_buttons[1].disabled = auth.busy or not signed_in
-	account_status.text = "Signed in as " + auth.email if signed_in else "Google sign-in is not connected in this test build."
+	account_status.text = "Signed in as " + auth.email if signed_in else "Google sign-in is not connected yet. You can continue as a guest."
 
 func account_action(action: String) -> void:
 	if auth.busy:
