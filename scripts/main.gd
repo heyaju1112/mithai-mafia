@@ -6,6 +6,11 @@ const NAMES = ["Red Jelly", "Blue Swirl", "Green Gummy", "Motichoor Laddu", "Jal
 const PALETTES = [[0,1,2,3,4,5],[6,7,8,9,10,11],[0,7,2,3,10,11],[6,1,8,9,4,5]]
 var active_palette: Array = PALETTES[0]
 var path_canvas: Control
+var mascot_canvas: Control
+var sparkle_canvas: Control
+var world_time := 0.0
+var splash: ColorRect
+var hud_canvases: Array[Control] = []
 var board = Board.new()
 var fx: Control
 var sound: AudioStreamPlayer
@@ -112,6 +117,7 @@ func _ready() -> void:
 	add_child(land)
 	land.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	land.hide()
+	build_sparkles()
 	land.resized.connect(land.queue_redraw)
 	var margin := MarginContainer.new()
 	game_panel = margin
@@ -126,9 +132,7 @@ func _ready() -> void:
 	center.add_child(column)
 	var title := make_label("MITTAI CRUSH", 72)
 	column.add_child(title)
-	var game_rewards := make_label("", 30)
-	column.add_child(game_rewards)
-	reward_labels.append(game_rewards)
+	column.add_child(make_reward_hud())
 	level_label = make_label("", 34)
 	column.add_child(level_label)
 	status = make_label("", 36)
@@ -218,6 +222,7 @@ func _ready() -> void:
 	update_rewards()
 	game_panel.hide()
 	set_process_input(false)
+	build_splash()
 
 func make_label(value: String, font_size: int) -> Label:
 	var label := Label.new()
@@ -452,18 +457,14 @@ func build_home() -> void:
 	logo_bottom.add_theme_constant_override("outline_size", 18)
 	col.add_child(logo_bottom)
 	col.add_child(make_label("Match. Crush. Celebrate.", 40))
-	var home_rewards := make_label("", 34)
-	col.add_child(home_rewards)
-	reward_labels.append(home_rewards)
+	col.add_child(make_reward_hud())
 	home_player = make_label(player.username, 32)
 	col.add_child(home_player)
-	var art := HBoxContainer.new()
-	art.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(art)
-	for tex in candy_icons.slice(0, 6):
-		var icon := TextureRect.new()
-		icon.texture = tex
-		art.add_child(icon)
+	mascot_canvas = Control.new()
+	mascot_canvas.custom_minimum_size = Vector2(720, 260)
+	mascot_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(mascot_canvas)
+	mascot_canvas.draw.connect(draw_mascot)
 	var play := Button.new()
 	play.text = "PLAY"
 	decorate_button(play)
@@ -594,6 +595,8 @@ func update_rewards() -> void:
 		value += "   |   " + clock_text(rewards.next_life - rewards.now())
 	for label in reward_labels:
 		label.text = value
+	for hud in hud_canvases:
+		hud.queue_redraw()
 	if is_instance_valid(spin_button):
 		var left: int = maxi(0, rewards.next_spin - rewards.now())
 		spin_button.disabled = spinning or left > 0
@@ -1125,3 +1128,116 @@ func build_booster_icons() -> void:
 			booster_icons[names[i]] = ImageTexture.create_from_image(img)
 		else:
 			booster_icons[names[i]] = candy_icons[i]
+
+func _process(delta: float) -> void:
+	world_time += delta
+	if is_instance_valid(mascot_canvas) and mascot_canvas.is_visible_in_tree():
+		mascot_canvas.queue_redraw()
+	if is_instance_valid(sparkle_canvas):
+		sparkle_canvas.queue_redraw()
+
+func make_reward_hud() -> Control:
+	var hud := Control.new()
+	hud.custom_minimum_size = Vector2(720, 85)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.draw.connect(draw_reward_hud.bind(hud))
+	hud.resized.connect(hud.queue_redraw)
+	hud_canvases.append(hud)
+	return hud
+
+func draw_reward_hud(hud: Control) -> void:
+	var w := hud.size.x
+	var font := ThemeDB.fallback_font
+	var left := Vector2(w*0.25, 42)
+	var right := Vector2(w*0.75, 42)
+	for center in [left, right]:
+		var panel := StyleBoxFlat.new()
+		panel.bg_color = Color("#79206e")
+		panel.border_color = Color("#ffd764")
+		panel.set_border_width_all(4)
+		panel.set_corner_radius_all(35)
+		hud.draw_style_box(panel, Rect2(center-Vector2(150,34),Vector2(300,68)))
+	var heart := left - Vector2(102,0)
+	draw_heart(hud,heart,25.0)
+	hud.draw_string(font,left-Vector2(62,-12),str(rewards.lives)+"/3",HORIZONTAL_ALIGNMENT_LEFT,-1,34,Color.WHITE)
+	var coin := right - Vector2(104,0)
+	hud.draw_circle(coin,25,Color("#b56d09"))
+	hud.draw_circle(coin-Vector2(0,3),23,Color("#ffdf36"))
+	hud.draw_arc(coin-Vector2(0,3),16,0,TAU,36,Color("#fff4a8"),3,true)
+	hud.draw_string(font,coin-Vector2(9,-7),"★",HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color("#b56d09"))
+	hud.draw_string(font,right-Vector2(64,-12),str(rewards.coins),HORIZONTAL_ALIGNMENT_LEFT,-1,34,Color.WHITE)
+	if rewards.lives < 3:
+		hud.draw_string(font,left+Vector2(12,10),clock_text(rewards.next_life-rewards.now()),HORIZONTAL_ALIGNMENT_LEFT,-1,22,Color("#ffe78e"))
+
+func draw_heart(canvas: Control, p: Vector2, r: float) -> void:
+	var vertices := PackedVector2Array()
+	for i in range(65):
+		var t := float(i)*TAU/64.0
+		vertices.append(p+Vector2(16.0*pow(sin(t),3.0),-(13.0*cos(t)-5.0*cos(2*t)-2.0*cos(3*t)-cos(4*t)))*r/18.0)
+	canvas.draw_colored_polygon(vertices,Color("#ff286b"))
+	canvas.draw_circle(p+Vector2(-r*0.36,-r*0.35),r*0.22,Color("#ffb3d3"))
+
+func build_sparkles() -> void:
+	sparkle_canvas = Control.new()
+	sparkle_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(sparkle_canvas)
+	sparkle_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sparkle_canvas.draw.connect(draw_sparkles)
+
+func draw_sparkles() -> void:
+	var bounds := sparkle_canvas.size
+	for i in range(22):
+		var phase := world_time*0.55+float(i)*1.77
+		var p := Vector2(bounds.x*float((i*37+11)%100)/100.0,bounds.y*float((i*61+17)%100)/100.0)
+		p.y += sin(phase)*17.0
+		var r := 5.0+4.0*sin(phase)
+		var tint := Color(1.0,0.95,0.72,0.25+0.22*sin(phase))
+		sparkle_canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(0,-r*2),p+Vector2(r*0.5,-r*0.5),p+Vector2(r*2,0),p+Vector2(r*0.5,r*0.5),p+Vector2(0,r*2),p+Vector2(-r*0.5,r*0.5),p+Vector2(-r*2,0),p+Vector2(-r*0.5,-r*0.5)]),tint)
+
+func draw_mascot() -> void:
+	var c := mascot_canvas.size*0.5+Vector2(0,sin(world_time*2.5)*9.0)
+	mascot_canvas.draw_set_transform(c)
+	mascot_canvas.draw_circle(Vector2(0,90),74,Color("#66155733"))
+	mascot_canvas.draw_texture_rect(candy_icons[3],Rect2(-108,-108,216,216),false)
+	mascot_canvas.draw_line(Vector2(-74,5),Vector2(-120,-20+sin(world_time*4.0)*15.0),Color("#d78a19"),19,true)
+	mascot_canvas.draw_line(Vector2(74,5),Vector2(119,-10),Color("#d78a19"),19,true)
+	mascot_canvas.draw_circle(Vector2(-123,-22+sin(world_time*4.0)*15.0),15,Color("#fff1cf"))
+	mascot_canvas.draw_circle(Vector2(121,-10),15,Color("#fff1cf"))
+	for x in [-32.0,32.0]:
+		mascot_canvas.draw_circle(Vector2(x,-16),20,Color.WHITE)
+		if fposmod(world_time,4.0)>3.85:
+			mascot_canvas.draw_line(Vector2(x-12,-16),Vector2(x+12,-16),Color("#602638"),5,true)
+		else:
+			mascot_canvas.draw_circle(Vector2(x+3,-13),11,Color("#54223c"))
+			mascot_canvas.draw_circle(Vector2(x+6,-17),4,Color.WHITE)
+	mascot_canvas.draw_arc(Vector2(0,10),23,0.1,PI-0.1,28,Color("#76301c"),6,true)
+	mascot_canvas.draw_circle(Vector2(-51,15),10,Color("#ff7182"))
+	mascot_canvas.draw_circle(Vector2(51,15),10,Color("#ff7182"))
+	mascot_canvas.draw_set_transform(Vector2.ZERO)
+
+func build_splash() -> void:
+	splash = ColorRect.new()
+	splash.color = Color("#9a197d")
+	splash.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(splash)
+	splash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	splash.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation",30)
+	center.add_child(col)
+	var brand := make_label("MITTAI\nCRUSH",150)
+	brand.add_theme_color_override("font_color",Color("#ffe463"))
+	col.add_child(brand)
+	var candy := TextureRect.new()
+	candy.texture = candy_icons[3]
+	candy.custom_minimum_size = Vector2(250,250)
+	candy.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	candy.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	col.add_child(candy)
+	col.add_child(make_label("A world of sweet adventures",40))
+	var tween := create_tween()
+	tween.tween_interval(1.1)
+	tween.tween_property(splash,"modulate:a",0.0,0.4)
+	tween.tween_callback(splash.queue_free)
