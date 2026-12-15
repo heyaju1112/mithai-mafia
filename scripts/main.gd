@@ -4,6 +4,20 @@ const Board = preload("res://scripts/board.gd")
 const COLORS = [Color("#f5a623"), Color("#ee7733"), Color("#e6e0bd"), Color("#995033"), Color("#ec70a5"), Color("#faf4ee")]
 const NAMES = ["Red Jelly", "Blue Swirl", "Green Gummy", "Motichoor Laddu", "Jalebi", "Kaju Katli"]
 var board = Board.new()
+const Rewards = preload("res://scripts/rewards.gd")
+var rewards = Rewards.new()
+var reward_labels: Array[Label] = []
+var spin_panel: CenterContainer
+var spin_button: Button
+var spin_status: Label
+var wheel: Control
+var wheel_angle := 0.0
+var spinning := false
+var booster_label: Label
+var extra_button: Button
+var shuffle_button: Button
+var hammer_button: Button
+var hammer_armed := false
 var candy_icons: Array[Texture2D] = []
 var game_panel: MarginContainer
 var home_panel: CenterContainer
@@ -31,6 +45,7 @@ var status: Label
 var hint: Label
 
 func _ready() -> void:
+	rewards.load_state()
 	var save := ConfigFile.new()
 	if save.load("user://progress.cfg") == OK:
 		highest = clampi(int(save.get_value("progress", "highest", 1)), 1, 20)
@@ -67,6 +82,9 @@ func _ready() -> void:
 	center.add_child(column)
 	var title := make_label("MITTAI CRUSH", 72)
 	column.add_child(title)
+	var game_rewards := make_label("", 30)
+	column.add_child(game_rewards)
+	reward_labels.append(game_rewards)
 	level_label = make_label("", 34)
 	column.add_child(level_label)
 	status = make_label("", 36)
@@ -93,6 +111,23 @@ func _ready() -> void:
 	hint = make_label("", 32)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(hint)
+	var boosters := HBoxContainer.new()
+	column.add_child(boosters)
+	for kind in ["Hammer", "Shuffle", "+5 Moves"]:
+		var b := Button.new()
+		b.text = kind
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		decorate_button(b)
+		boosters.add_child(b)
+		if kind == "Hammer":
+			hammer_button = b
+			b.pressed.connect(arm_hammer)
+		elif kind == "Shuffle":
+			shuffle_button = b
+			b.pressed.connect(use_shuffle)
+		else:
+			extra_button = b
+			b.pressed.connect(use_extra_moves)
 	var restart := Button.new()
 	restart.text = "Restart level"
 	restart.custom_minimum_size.y = 100
@@ -117,7 +152,14 @@ func _ready() -> void:
 	add_child(result_dialog)
 	build_home()
 	build_map()
+	build_spin()
+	var timer := Timer.new()
+	timer.wait_time = 1.0
+	add_child(timer)
+	timer.timeout.connect(update_rewards)
+	timer.start()
 	load_level()
+	update_rewards()
 	game_panel.hide()
 	set_process_input(false)
 
@@ -154,9 +196,18 @@ func refresh() -> void:
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
 			button.add_theme_color_override(state, Color("#44252a"))
 		button.disabled = busy or ended
+	update_rewards()
 
 func select_tile(index: int) -> void:
 	if busy or ended:
+		return
+	if hammer_armed:
+		hammer_armed = false
+		if rewards.hammer > 0:
+			rewards.hammer -= 1
+			rewards.save_state()
+			var hit: Array[int] = [index]
+			await resolve_hits(hit)
 		return
 	if selected == index:
 		selected = -1
@@ -175,9 +226,12 @@ func select_tile(index: int) -> void:
 		hint.text = "No match. Try another swap."
 		refresh()
 		return
+	moves -= 1
+	await resolve_hits(hit)
+
+func resolve_hits(hit: Array[int]) -> void:
 	busy = true
 	combo = 0
-	moves -= 1
 	while not hit.is_empty():
 		combo += 1
 		hit = board.expand_blasts(hit)
@@ -196,7 +250,8 @@ func select_tile(index: int) -> void:
 			break
 	if score >= target:
 		ended = true
-		hint.text = "Level complete! Sweet victory!"
+		hint.text = "Level complete! +50 coins"
+		rewards.grant_win()
 		if level < 20:
 			highest = maxi(highest, level + 1)
 			var save := ConfigFile.new()
@@ -204,7 +259,8 @@ func select_tile(index: int) -> void:
 			save.save("user://progress.cfg")
 	elif moves <= 0:
 		ended = true
-		hint.text = "Out of moves. Restart to try again."
+		hint.text = "Out of moves. One life lost."
+		rewards.lose_life()
 	elif not board.has_move():
 		board.shuffle_board()
 		hint.text = "No moves left on board. Sweets shuffled!"
@@ -219,9 +275,12 @@ func select_tile(index: int) -> void:
 func restart_level() -> void:
 	if busy:
 		return
+	if not can_play():
+		return
 	load_level()
 
 func load_level() -> void:
+	hammer_armed = false
 	selected = -1
 	score = 0
 	combo = 0
@@ -235,7 +294,7 @@ func load_level() -> void:
 	refresh()
 
 func advance_level() -> void:
-	if ended and score >= target and level < 20:
+	if ended and score >= target and level < 20 and can_play():
 		level += 1
 		load_level()
 
@@ -302,6 +361,9 @@ func build_home() -> void:
 	home_panel.add_child(col)
 	col.add_child(make_label("MITTAI\nCRUSH", 112))
 	col.add_child(make_label("Match. Crush. Celebrate.", 40))
+	var home_rewards := make_label("", 34)
+	col.add_child(home_rewards)
+	reward_labels.append(home_rewards)
 	var art := HBoxContainer.new()
 	art.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_child(art)
@@ -326,6 +388,11 @@ func build_home() -> void:
 	decorate_button(levels_button)
 	col.add_child(levels_button)
 	levels_button.pressed.connect(show_map)
+	var lucky := Button.new()
+	lucky.text = "Daily Spin"
+	decorate_button(lucky)
+	col.add_child(lucky)
+	lucky.pressed.connect(show_spin)
 	col.add_child(make_label("Sweet Adventure • Prototype", 30))
 
 func build_map() -> void:
@@ -375,7 +442,7 @@ func show_home() -> void:
 	home_panel.show()
 
 func open_level(n: int) -> void:
-	if n > highest:
+	if n > highest or not can_play():
 		return
 	level = n
 	map_panel.hide()
@@ -383,3 +450,138 @@ func open_level(n: int) -> void:
 	game_panel.show()
 	load_level()
 	set_process_input(true)
+
+func can_play() -> bool:
+	rewards.recover()
+	if rewards.lives > 0:
+		return true
+	result_dialog.dialog_text = "No lives left. Wait for recovery. Rewarded ads are not connected yet."
+	result_dialog.popup_centered(Vector2i(720, 300))
+	return false
+
+func clock_text(seconds: int) -> String:
+	var t := maxi(0, seconds)
+	return "%02d:%02d" % [floori(float(t) / 60.0), t % 60]
+
+func update_rewards() -> void:
+	rewards.recover()
+	var value := "Lives %d/3   |   Coins %d" % [rewards.lives, rewards.coins]
+	if rewards.lives < 3:
+		value += "   |   " + clock_text(rewards.next_life - rewards.now())
+	for label in reward_labels:
+		label.text = value
+	if is_instance_valid(spin_button):
+		var left: int = maxi(0, rewards.next_spin - rewards.now())
+		spin_button.disabled = spinning or left > 0
+		spin_button.text = "Spin free" if left == 0 else "Next spin in " + clock_text(left)
+	if is_instance_valid(hammer_button):
+		hammer_button.text = "Hammer %d" % rewards.hammer
+		shuffle_button.text = "Shuffle %d" % rewards.shuffle
+		extra_button.text = "+5 Moves %d" % rewards.extra_moves
+		hammer_button.disabled = busy or ended or rewards.hammer <= 0
+		shuffle_button.disabled = busy or ended or rewards.shuffle <= 0
+		extra_button.disabled = busy or ended or rewards.extra_moves <= 0
+
+func arm_hammer() -> void:
+	if busy or ended or rewards.hammer <= 0:
+		return
+	hammer_armed = not hammer_armed
+	selected = -1
+	hint.text = "Tap a sweet to remove it." if hammer_armed else "Hammer cancelled."
+	refresh()
+
+func use_shuffle() -> void:
+	if busy or ended or rewards.shuffle <= 0:
+		return
+	hammer_armed = false
+	rewards.shuffle -= 1
+	rewards.save_state()
+	board.shuffle_board()
+	selected = -1
+	refresh()
+
+func use_extra_moves() -> void:
+	if busy or ended or rewards.extra_moves <= 0:
+		return
+	rewards.extra_moves -= 1
+	rewards.save_state()
+	moves += 5
+	refresh()
+
+func build_spin() -> void:
+	spin_panel = CenterContainer.new()
+	add_child(spin_panel)
+	spin_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var col := VBoxContainer.new()
+	col.custom_minimum_size.x = 760
+	col.add_theme_constant_override("separation", 26)
+	spin_panel.add_child(col)
+	col.add_child(make_label("LUCKY SPIN", 80))
+	wheel = Control.new()
+	wheel.custom_minimum_size = Vector2(720, 720)
+	wheel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(wheel)
+	wheel.draw.connect(draw_wheel)
+	spin_status = make_label("One free spin every 24 hours", 32)
+	col.add_child(spin_status)
+	spin_button = Button.new()
+	decorate_button(spin_button)
+	col.add_child(spin_button)
+	spin_button.pressed.connect(spin_once)
+	var back := Button.new()
+	back.text = "Home"
+	decorate_button(back)
+	col.add_child(back)
+	back.pressed.connect(func(): 
+		if not spinning:
+			spin_panel.hide()
+			show_home()
+	)
+	spin_panel.hide()
+
+func show_spin() -> void:
+	home_panel.hide()
+	spin_panel.show()
+	wheel.queue_redraw()
+	update_rewards()
+
+func draw_wheel() -> void:
+	var center := wheel.size / 2.0
+	var radius := minf(center.x, center.y) - 30.0
+	var colors := [Color("#f7ac27"), Color("#a54be0"), Color("#ea4889"), Color("#339bdd"), Color("#43b762"), Color("#e96c45")]
+	for i in range(6):
+		var start := -PI / 2.0 - PI / 6.0 + float(i) * TAU / 6.0 + wheel_angle
+		var vertices := PackedVector2Array([center])
+		for j in range(33):
+			var angle := start + float(j) * TAU / 192.0
+			vertices.append(center + Vector2.from_angle(angle) * radius)
+		wheel.draw_colored_polygon(vertices, colors[i])
+		var label_pos := center + Vector2.from_angle(start + PI / 6.0) * radius * 0.56
+		var font := ThemeDB.fallback_font
+		var word: String = Rewards.PRIZES[i]
+		var extent := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 28)
+		wheel.draw_string(font, label_pos - Vector2(extent.x/2.0, -9), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color.WHITE)
+	wheel.draw_arc(center, radius, 0, TAU, 120, Color("#ffdf76"), 12, true)
+	wheel.draw_circle(center, 35, Color("#ffdf76"))
+	wheel.draw_colored_polygon(PackedVector2Array([center + Vector2(-25, -radius-18), center + Vector2(25, -radius-18), center + Vector2(0, -radius+36)]), Color("#fff1a0"))
+
+func spin_once() -> void:
+	if spinning:
+		return
+	var full := rewards.lives >= 3
+	var index: int = rewards.spin()
+	if index < 0:
+		return
+	spinning = true
+	update_rewards()
+	var start := wheel_angle
+	var finish := start + TAU * 4.0 + fposmod(-float(index) * TAU / 6.0 - start, TAU)
+	var tween := create_tween()
+	tween.tween_method(func(value: float): 
+		wheel_angle = value
+		wheel.queue_redraw()
+	, start, finish, 3.0).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	await tween.finished
+	spinning = false
+	spin_status.text = "You won: " + ("50 coins (lives full)" if index == 2 and full else Rewards.PRIZES[index])
+	update_rewards()
