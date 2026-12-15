@@ -7,6 +7,10 @@ const PALETTES = [[0,1,2,3,4,5],[6,7,8,9,10,11],[0,7,2,3,10,11],[6,1,8,9,4,5]]
 var active_palette: Array = PALETTES[0]
 var path_canvas: Control
 var board = Board.new()
+var fx: Control
+var sound: AudioStreamPlayer
+var tones: Dictionary = {}
+var sound_enabled := true
 const PlayerProfile = preload("res://scripts/player_profile.gd")
 var player = PlayerProfile.new()
 var profile_panel: CenterContainer
@@ -72,6 +76,7 @@ func _ready() -> void:
 		highest = clampi(int(save.get_value("progress", "highest", 1)), 1, 20)
 	level = highest
 	build_icons()
+	build_audio()
 	var background := ColorRect.new()
 	background.color = Color("#35194f")
 	var gradient := Gradient.new()
@@ -182,6 +187,10 @@ func _ready() -> void:
 	build_profile()
 	build_map()
 	build_spin()
+	fx = Control.new()
+	fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(fx)
+	fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var timer := Timer.new()
 	timer.wait_time = 1.0
 	add_child(timer)
@@ -248,10 +257,16 @@ func select_tile(index: int) -> void:
 		return
 	var first := selected
 	selected = -1
+	busy = true
+	await animate_swap(first, index)
 	board.swap(first, index)
+	refresh()
 	var hit: Array[int] = board.matches()
 	if hit.is_empty():
+		play_sound("invalid")
+		await animate_swap(first, index)
 		board.swap(first, index)
+		busy = false
 		hint.text = "No match. Try another swap."
 		refresh()
 		return
@@ -265,6 +280,8 @@ func resolve_hits(hit: Array[int]) -> void:
 		combo += 1
 		hit = board.expand_blasts(hit)
 		score += hit.size() * points * mini(combo, 4)
+		play_sound("combo" if combo > 1 or hit.size() >= 4 else "match")
+		spawn_sparks(hit)
 		clearing = hit.duplicate()
 		hint.text = "Combo x%d!" % combo
 		refresh()
@@ -272,7 +289,7 @@ func resolve_hits(hit: Array[int]) -> void:
 		board.clear_and_refill(hit)
 		clearing.clear()
 		refresh()
-		await get_tree().create_timer(0.12).timeout
+		await animate_fall()
 		hit = board.matches()
 		if combo >= 50 and not hit.is_empty():
 			board.shuffle_board()
@@ -281,6 +298,9 @@ func resolve_hits(hit: Array[int]) -> void:
 		ended = true
 		hint.text = "Level complete! +50 coins"
 		rewards.grant_win()
+		play_sound("win")
+		var victory_tiles: Array[int] = [0, 7, 18, 27, 36, 45, 56, 63]
+		spawn_sparks(victory_tiles)
 		if level < 20:
 			highest = maxi(highest, level + 1)
 			var save := ConfigFile.new()
@@ -290,6 +310,7 @@ func resolve_hits(hit: Array[int]) -> void:
 		ended = true
 		hint.text = "Out of moves. One life lost."
 		rewards.lose_life()
+		play_sound("invalid")
 	elif not board.has_move():
 		board.shuffle_board()
 		hint.text = "No moves left on board. Sweets shuffled!"
@@ -435,7 +456,19 @@ func build_home() -> void:
 	decorate_button(profile_button)
 	col.add_child(profile_button)
 	profile_button.pressed.connect(show_profile)
-	col.add_child(make_label("Sweet Adventure • Prototype", 30))
+	var audio_button := Button.new()
+	audio_button.text = "Sound: On" if sound_enabled else "Sound: Off"
+	decorate_button(audio_button)
+	col.add_child(audio_button)
+	audio_button.pressed.connect(func():
+		sound_enabled = not sound_enabled
+		audio_button.text = "Sound: On" if sound_enabled else "Sound: Off"
+		var cfg := ConfigFile.new()
+		cfg.set_value("audio", "enabled", sound_enabled)
+		cfg.save("user://audio.cfg")
+		if not sound_enabled:
+			sound.stop()
+	)
 
 func build_map() -> void:
 	map_panel = CenterContainer.new()
@@ -616,6 +649,7 @@ func spin_once() -> void:
 	if index < 0:
 		return
 	spinning = true
+	play_sound("combo")
 	update_rewards()
 	var start := wheel_angle
 	var finish := start + TAU * 4.0 + fposmod(-float(index) * TAU / 6.0 - start, TAU)
@@ -626,6 +660,7 @@ func spin_once() -> void:
 	, start, finish, 3.0).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	await tween.finished
 	spinning = false
+	play_sound("win")
 	spin_status.text = "You won: " + ("50 coins (lives full)" if index == 2 and full else Rewards.PRIZES[index])
 	update_rewards()
 
@@ -785,3 +820,106 @@ func draw_land(land: Control) -> void:
 		land.draw_line(Vector2(x, y), Vector2(x, y + 125), Color("#fff0db"), 13.0, true)
 		land.draw_circle(Vector2(x, y), 43.0, Color("#f35fa0") if i % 2 == 0 else Color("#fdb653"))
 		land.draw_arc(Vector2(x, y), 27.0, 0.1, TAU - 0.4, 40, Color("#fff4e4"), 8.0, true)
+
+func candy_sprite(index: int) -> TextureRect:
+	var sprite := TextureRect.new()
+	sprite.texture = buttons[index].icon
+	sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx.add_child(sprite)
+	sprite.size = buttons[index].size - Vector2(12, 12)
+	sprite.global_position = buttons[index].global_position + Vector2(6, 6)
+	return sprite
+
+func animate_swap(a: int, b: int) -> void:
+	var first := candy_sprite(a)
+	var second := candy_sprite(b)
+	var p := first.position
+	var q := second.position
+	buttons[a].icon = null
+	buttons[b].icon = null
+	var tween := create_tween().set_parallel(true)
+	tween.tween_property(first, "position", q, 0.13).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(second, "position", p, 0.13).set_trans(Tween.TRANS_SINE)
+	await tween.finished
+	first.queue_free()
+	second.queue_free()
+
+func animate_fall() -> void:
+	var sprites: Array[TextureRect] = []
+	var indices: Array[int] = []
+	var tween := create_tween().set_parallel(true)
+	var stride := buttons[Board.SIZE].global_position.y - buttons[0].global_position.y
+	for key in board.fall_sources:
+		var i: int = key
+		var row := floori(float(i) / Board.SIZE)
+		var source: int = board.fall_sources[i]
+		if row == source:
+			continue
+		var sprite := candy_sprite(i)
+		var destination := sprite.position
+		sprite.position.y -= float(row - source) * stride
+		buttons[i].icon = null
+		indices.append(i)
+		sprites.append(sprite)
+		tween.tween_property(sprite, "position", destination, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	if sprites.is_empty():
+		tween.kill()
+		return
+	await tween.finished
+	for sprite in sprites:
+		sprite.queue_free()
+	for i in indices:
+		buttons[i].icon = candy_icons[active_palette[board.cells[i]]]
+
+func spawn_sparks(hit: Array[int]) -> void:
+	for index in hit:
+		var center := buttons[index].global_position + buttons[index].size / 2.0
+		for k in range(5):
+			var spark := ColorRect.new()
+			spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			spark.color = [Color("#fff1a0"), Color("#ff77b9"), Color("#a7f7ff")][k % 3]
+			spark.size = Vector2(12, 12)
+			fx.add_child(spark)
+			spark.global_position = center
+			var direction := Vector2.from_angle(float(k) * TAU / 5.0 + randf())
+			var tween := create_tween().set_parallel(true)
+			tween.tween_property(spark, "position", spark.position + direction * randf_range(36, 85), 0.30)
+			tween.tween_property(spark, "modulate:a", 0.0, 0.30)
+			tween.chain().tween_callback(spark.queue_free)
+
+func build_audio() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://audio.cfg") == OK:
+		sound_enabled = bool(cfg.get_value("audio", "enabled", true))
+	sound = AudioStreamPlayer.new()
+	sound.volume_db = -12
+	add_child(sound)
+	tones["match"] = make_tone([660.0, 880.0], 0.075)
+	tones["combo"] = make_tone([523.25, 659.25, 783.99, 1046.5], 0.065)
+	tones["invalid"] = make_tone([260.0, 190.0], 0.09)
+	tones["win"] = make_tone([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.12)
+
+func make_tone(notes: Array, duration: float) -> AudioStreamWAV:
+	var rate := 22050
+	var count := int(rate * duration)
+	var bytes := PackedByteArray()
+	bytes.resize(count * notes.size() * 2)
+	for n in range(notes.size()):
+		for i in range(count):
+			var t := float(i) / rate
+			var envelope := minf(1.0, t / 0.008) * pow(1.0 - float(i) / count, 1.6)
+			var wave := sin(TAU * float(notes[n]) * t) + 0.18 * sin(TAU * float(notes[n]) * 2.0 * t)
+			bytes.encode_s16((n * count + i) * 2, int(wave * envelope * 11000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = bytes
+	return stream
+
+func play_sound(key: String) -> void:
+	if sound_enabled and tones.has(key):
+		sound.stream = tones[key]
+		sound.play()
