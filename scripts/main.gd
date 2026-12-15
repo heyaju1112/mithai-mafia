@@ -4,6 +4,13 @@ const Board = preload("res://scripts/board.gd")
 const COLORS = [Color("#f5a623"), Color("#ee7733"), Color("#e6e0bd"), Color("#995033"), Color("#ec70a5"), Color("#faf4ee")]
 const NAMES = ["Red Jelly", "Blue Swirl", "Green Gummy", "Motichoor Laddu", "Jalebi", "Kaju Katli"]
 var board = Board.new()
+const AuthClient = preload("res://scripts/auth.gd")
+var auth = AuthClient.new()
+var account_panel: CenterContainer
+var email_field: LineEdit
+var password_field: LineEdit
+var account_status: Label
+var account_buttons: Array[Button] = []
 const Rewards = preload("res://scripts/rewards.gd")
 var rewards = Rewards.new()
 var reward_labels: Array[Label] = []
@@ -45,6 +52,10 @@ var status: Label
 var hint: Label
 
 func _ready() -> void:
+	add_child(auth)
+	var settings := ConfigFile.new()
+	if settings.load("res://backend/firebase.cfg") == OK:
+		auth.api_key = str(settings.get_value("firebase", "api_key", ""))
 	rewards.load_state()
 	var save := ConfigFile.new()
 	if save.load("user://progress.cfg") == OK:
@@ -151,6 +162,7 @@ func _ready() -> void:
 	result_dialog.title = "Mittai Crush"
 	add_child(result_dialog)
 	build_home()
+	build_account()
 	build_map()
 	build_spin()
 	var timer := Timer.new()
@@ -393,6 +405,11 @@ func build_home() -> void:
 	decorate_button(lucky)
 	col.add_child(lucky)
 	lucky.pressed.connect(show_spin)
+	var account := Button.new()
+	account.text = "Player Account"
+	decorate_button(account)
+	col.add_child(account)
+	account.pressed.connect(show_account)
 	col.add_child(make_label("Sweet Adventure • Prototype", 30))
 
 func build_map() -> void:
@@ -585,3 +602,95 @@ func spin_once() -> void:
 	spinning = false
 	spin_status.text = "You won: " + ("50 coins (lives full)" if index == 2 and full else Rewards.PRIZES[index])
 	update_rewards()
+
+func build_account() -> void:
+	account_panel = CenterContainer.new()
+	add_child(account_panel)
+	account_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var col := VBoxContainer.new()
+	col.custom_minimum_size.x = 740
+	col.add_theme_constant_override("separation", 24)
+	account_panel.add_child(col)
+	col.add_child(make_label("PLAYER ACCOUNT", 64))
+	email_field = LineEdit.new()
+	email_field.placeholder_text = "Email address"
+	email_field.custom_minimum_size.y = 88
+	email_field.add_theme_font_size_override("font_size", 32)
+	col.add_child(email_field)
+	password_field = LineEdit.new()
+	password_field.placeholder_text = "Password"
+	password_field.secret = true
+	password_field.custom_minimum_size.y = 88
+	password_field.add_theme_font_size_override("font_size", 32)
+	col.add_child(password_field)
+	account_status = make_label("", 30)
+	account_status.custom_minimum_size.x = 740
+	account_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(account_status)
+	for action in ["Sign in", "Create account", "Reset password", "Sign out", "Google Sign-In"]:
+		var b := Button.new()
+		b.text = action
+		decorate_button(b)
+		col.add_child(b)
+		account_buttons.append(b)
+		b.pressed.connect(account_action.bind(action))
+	var back := Button.new()
+	back.text = "Continue to game"
+	decorate_button(back)
+	col.add_child(back)
+	back.pressed.connect(func():
+		if not auth.busy:
+			password_field.clear()
+			account_panel.hide()
+			show_home()
+	)
+	account_panel.hide()
+
+func show_account() -> void:
+	home_panel.hide()
+	account_panel.show()
+	refresh_account()
+
+func refresh_account() -> void:
+	var signed_in: bool = not auth.uid.is_empty()
+	email_field.editable = not auth.busy and not signed_in
+	password_field.editable = not auth.busy and not signed_in
+	for i in range(account_buttons.size()):
+		account_buttons[i].disabled = auth.busy or (not signed_in if i == 3 else (signed_in or not auth.configured() or i == 4))
+	if signed_in:
+		account_status.text = "Signed in as " + auth.email + " • Progress is still local."
+	elif not auth.configured():
+		account_status.text = "Account service not configured. Guest play is available."
+	else:
+		account_status.text = "Sign in or create your account."
+
+func account_action(action: String) -> void:
+	if auth.busy:
+		return
+	if action == "Sign out":
+		auth.sign_out()
+		refresh_account()
+		return
+	if action == "Google Sign-In":
+		return
+	var address := email_field.text.strip_edges()
+	if not address.contains("@"):
+		account_status.text = "Enter a valid email address."
+		return
+	if action != "Reset password" and password_field.text.length() < 6:
+		account_status.text = "Password must contain at least six characters."
+		return
+	for b in account_buttons:
+		b.disabled = true
+	account_status.text = "Connecting..."
+	var result: Dictionary
+	if action == "Reset password":
+		result = await auth.reset_password(address)
+	else:
+		result = await auth.authenticate(address, password_field.text, action == "Create account")
+	password_field.clear()
+	refresh_account()
+	if result.has("error"):
+		account_status.text = str(result["error"])
+	elif action == "Reset password":
+		account_status.text = "If the account is eligible, check your email for reset instructions."
