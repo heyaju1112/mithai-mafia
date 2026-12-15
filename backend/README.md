@@ -1,0 +1,5 @@
+# Account setup
+
+Create a dedicated Firebase project for Mittai Crush. Enable Email/Password authentication. Set the public Firebase web API key in backend/firebase.cfg under [firebase] as api_key. Include this cfg in export presets. Never put service account keys in the repository. Deploy firestore.rules after review. Google sign-in requires Android integration and OAuth configuration; button remains disabled. Sessions are memory-only; cloud progress is not yet enabled.
+
+Production profile service: authenticated server endpoint must derive UID from verified Firebase ID token, reserve normalized usernames transactionally in usernames/{name}, update players/{uid} in the same transaction, and release old name only if owned by that UID. Use 3–20 ASCII letters, digits or underscore, case-insensitive. Profile images require authenticated upload, size and MIME validation, moderation and deletion support. Never accept client-side balances or progress as authoritative. Implement account deletion with reauthentication, and isolate guest progress before account linking.
