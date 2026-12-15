@@ -181,16 +181,32 @@ func activation_hits(a: int, b: int) -> Array[int]:
 	if pa == 0 and pb == 0:
 		return hit
 	if pa > 0 and pb > 0:
-		if pa == RAINBOW or pb == RAINBOW:
-			for i in range(cells.size()):
-				if playable(i) and cells[i] != INGREDIENT:
-					hit.append(i)
-		else:
-			var row := floori(float(b)/SIZE)
-			var col := b % SIZE
-			for i in range(cells.size()):
-				if playable(i) and cells[i] != INGREDIENT and (absi(floori(float(i)/SIZE)-row) <= 1 or absi(i%SIZE-col) <= 1):
-					hit.append(i)
+		var row := floori(float(b)/SIZE)
+		var col := b % SIZE
+		var both_rainbow := pa == RAINBOW and pb == RAINBOW
+		var rainbow := pa == RAINBOW or pb == RAINBOW
+		var other := b if pa == RAINBOW else a
+		var kind := pb if pa == RAINBOW else pa
+		var color := cells[other]
+		for i in range(cells.size()):
+			if not playable(i) or cells[i] == INGREDIENT:
+				continue
+			var dx := absi(i % SIZE - col)
+			var dy := absi(floori(float(i)/SIZE) - row)
+			var clear := both_rainbow
+			if rainbow and not both_rainbow and cells[i] == color:
+				clear = true
+				if not specials.has(i):
+					specials[i] = (ROW if i % 2 == 0 else COLUMN) if kind == ROW or kind == COLUMN else kind
+			elif not rainbow:
+				if pa == AREA and pb == AREA:
+					clear = dx <= 2 and dy <= 2
+				elif pa == AREA or pb == AREA:
+					clear = dx <= 1 or dy <= 1
+				else:
+					clear = dx == 0 or dy == 0
+			if clear or i == a or i == b:
+				hit.append(i)
 		return hit
 	var powered := a if pa > 0 else b
 	var other := b if pa > 0 else a
