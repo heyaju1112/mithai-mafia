@@ -4,6 +4,14 @@ const Board = preload("res://scripts/board.gd")
 const COLORS = [Color("#f5a623"), Color("#ee7733"), Color("#e6e0bd"), Color("#995033"), Color("#ec70a5"), Color("#faf4ee")]
 const NAMES = ["Red Jelly", "Blue Swirl", "Green Gummy", "Motichoor Laddu", "Jalebi", "Kaju Katli"]
 var board = Board.new()
+const PlayerProfile = preload("res://scripts/player_profile.gd")
+var player = PlayerProfile.new()
+var profile_panel: CenterContainer
+var username_input: LineEdit
+var profile_status: Label
+var profile_preview: TextureRect
+var home_player: Label
+var draft_avatar := 0
 const AuthClient = preload("res://scripts/auth.gd")
 var auth = AuthClient.new()
 var account_panel: CenterContainer
@@ -50,6 +58,7 @@ var status: Label
 var hint: Label
 
 func _ready() -> void:
+	player.load_state()
 	add_child(auth)
 	var settings := ConfigFile.new()
 	if settings.load("res://backend/firebase.cfg") == OK:
@@ -161,6 +170,7 @@ func _ready() -> void:
 	add_child(result_dialog)
 	build_home()
 	build_account()
+	build_profile()
 	build_map()
 	build_spin()
 	var timer := Timer.new()
@@ -374,6 +384,8 @@ func build_home() -> void:
 	var home_rewards := make_label("", 34)
 	col.add_child(home_rewards)
 	reward_labels.append(home_rewards)
+	home_player = make_label(player.username, 32)
+	col.add_child(home_player)
 	var art := HBoxContainer.new()
 	art.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_child(art)
@@ -408,6 +420,11 @@ func build_home() -> void:
 	decorate_button(account)
 	col.add_child(account)
 	account.pressed.connect(show_account)
+	var profile_button := Button.new()
+	profile_button.text = "My Profile"
+	decorate_button(profile_button)
+	col.add_child(profile_button)
+	profile_button.pressed.connect(show_profile)
 	col.add_child(make_label("Sweet Adventure • Prototype", 30))
 
 func build_map() -> void:
@@ -651,3 +668,77 @@ func account_action(action: String) -> void:
 	if action == "Sign out":
 		auth.sign_out()
 		refresh_account()
+
+func build_profile() -> void:
+	profile_panel = CenterContainer.new()
+	add_child(profile_panel)
+	profile_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var col := VBoxContainer.new()
+	col.custom_minimum_size.x = 740
+	col.add_theme_constant_override("separation", 24)
+	profile_panel.add_child(col)
+	col.add_child(make_label("MY PROFILE", 76))
+	profile_preview = TextureRect.new()
+	profile_preview.custom_minimum_size = Vector2(180, 180)
+	profile_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	profile_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	col.add_child(profile_preview)
+	col.add_child(make_label("Guest ID: " + player.guest_id.substr(0, 12), 28))
+	col.add_child(make_label("Choose your username", 36))
+	username_input = LineEdit.new()
+	username_input.max_length = 20
+	username_input.custom_minimum_size.y = 88
+	username_input.add_theme_font_size_override("font_size", 36)
+	col.add_child(username_input)
+	col.add_child(make_label("3–20 letters, digits or underscore", 28))
+	col.add_child(make_label("Choose an avatar", 36))
+	var avatars := HBoxContainer.new()
+	avatars.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(avatars)
+	for i in range(candy_icons.size()):
+		var avatar_button := Button.new()
+		avatar_button.custom_minimum_size = Vector2(108, 108)
+		avatar_button.icon = candy_icons[i]
+		avatar_button.expand_icon = true
+		avatars.add_child(avatar_button)
+		avatar_button.pressed.connect(choose_avatar.bind(i))
+	profile_status = make_label("", 28)
+	profile_status.custom_minimum_size.x = 740
+	profile_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(profile_status)
+	var save := Button.new()
+	save.text = "Save Profile"
+	decorate_button(save)
+	col.add_child(save)
+	save.pressed.connect(save_profile)
+	var back := Button.new()
+	back.text = "Home"
+	decorate_button(back)
+	col.add_child(back)
+	back.pressed.connect(func():
+		profile_panel.hide()
+		show_home()
+	)
+	profile_panel.hide()
+
+func show_profile() -> void:
+	home_panel.hide()
+	username_input.text = player.username
+	choose_avatar(player.avatar)
+	profile_status.text = "Local guest profile. Online username reservation pending."
+	profile_panel.show()
+
+func choose_avatar(index: int) -> void:
+	draft_avatar = index
+	profile_preview.texture = candy_icons[index]
+
+func save_profile() -> void:
+	var value := username_input.text.strip_edges()
+	if not player.valid_name(value):
+		profile_status.text = "Use 3–20 letters, digits or underscore."
+		return
+	if player.update_profile(value, draft_avatar):
+		home_player.text = player.username
+		profile_status.text = "Profile saved on this device."
+	else:
+		profile_status.text = "Unable to save profile. Please retry."
