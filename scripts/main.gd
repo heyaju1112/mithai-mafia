@@ -644,7 +644,7 @@ func draw_wheel() -> void:
 func spin_once() -> void:
 	if spinning:
 		return
-	var full := rewards.lives >= 3
+	var full: bool = rewards.lives >= 3
 	var index: int = rewards.spin()
 	if index < 0:
 		return
