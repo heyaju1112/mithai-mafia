@@ -1115,39 +1115,68 @@ func power_name(kind: int) -> String:
 	return ""
 
 func make_power_art(art: int, kind: int) -> Texture2D:
-	var palette := ["#ff2860","#168df9","#57cf24","#f6a31b","#fa6c13","#e8ce83","#f5cf19","#9635e5","#ff881c","#a24c24","#eee2c4","#f0529d"]
+	var palette := ["#ff174c","#0797ff","#46e500","#ffac12","#ff6812","#f2d394","#ffdf00","#a52dff","#ff8810","#a65524","#fff0ce","#ff50ad"]
 	var base := Color(palette[art])
-	var light := "#" + base.lightened(0.65).to_html(false)
-	var dark := "#" + base.darkened(0.48).to_html(false)
+	var light := "#" + base.lightened(0.72).to_html(false)
+	var dark := "#" + base.darkened(0.60).to_html(false)
 	var mid := palette[art]
-	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128"><defs><radialGradient id="body" cx="30%" cy="20%" r="85%"><stop stop-color="'+light+'"/><stop offset=".48" stop-color="'+mid+'"/><stop offset="1" stop-color="'+dark+'"/></radialGradient><radialGradient id="choc" cx="28%" cy="20%" r="85%"><stop stop-color="#c68b53"/><stop offset=".45" stop-color="#75351b"/><stop offset="1" stop-color="#341508"/></radialGradient><linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fffef0"/><stop offset=".48" stop-color="#ffdd56"/><stop offset="1" stop-color="#c37b16"/></linearGradient></defs>'
-	svg += '<ellipse cx="64" cy="116" rx="48" ry="7" fill="#260e40" opacity=".55"/>'
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128"><defs><radialGradient id="body" cx="29%" cy="18%" r="89%"><stop stop-color="'+light+'"/><stop offset=".29" stop-color="'+mid+'"/><stop offset=".72" stop-color="'+mid+'"/><stop offset="1" stop-color="'+dark+'"/></radialGradient><radialGradient id="choc" cx="27%" cy="17%" r="85%"><stop stop-color="#e0a15f"/><stop offset=".36" stop-color="#944820"/><stop offset=".78" stop-color="#60240e"/><stop offset="1" stop-color="#321006"/></radialGradient><linearGradient id="white" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset=".55" stop-color="#fffdf7"/><stop offset="1" stop-color="#c9d9ff"/></linearGradient><linearGradient id="bow" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffb5c7"/><stop offset=".38" stop-color="#ff3372"/><stop offset="1" stop-color="#a50043"/></linearGradient></defs>'
+	# A silhouette-specific stripe mask retains our original candy identity.
 	if kind == Board.ROW or kind == Board.COLUMN:
-		svg += '<defs><clipPath id="cut"><rect x="9" y="13" width="110" height="100" rx="36"/></clipPath></defs><rect x="9" y="13" width="110" height="100" rx="36" fill="url(#body)" stroke="'+dark+'" stroke-width="5"/><g clip-path="url(#cut)">'
-		for stripe in [27,59,91]:
+		var shapes := [
+			'M64 27C24 -4 1 22 11 60Q22 94 64 117Q106 94 117 60C127 22 104 -4 64 27Z',
+			'M64 7A55 55 0 1 1 63.9 7Z',
+			'M35 10H93Q119 10 119 36V91Q119 117 93 117H35Q9 117 9 91V36Q9 10 35 10Z',
+			'M64 7A55 55 0 1 1 63.9 7Z',
+			'M64 7A55 55 0 1 1 63.9 7Z',
+			'M64 6L119 47Q125 53 119 64L64 119L9 64Q3 53 9 47Z',
+			'M64 6C82 6 119 63 113 91Q108 119 64 119Q20 119 15 91C9 63 46 6 64 6Z',
+			'M64 9A55 55 0 1 1 63.9 9Z',
+			'M64 7C133 7 133 119 64 119C-5 119 -5 7 64 7Z',
+			'M64 7A55 55 0 1 1 63.9 7Z',
+			'M64 7A55 55 0 1 1 63.9 7Z',
+			'M23 13L103 13Q117 13 117 27V101Q117 115 103 115H23Q11 115 11 101V27Q11 13 23 13Z']
+		var shape: String = shapes[art]
+		svg += '<path d="'+shape+'" fill="url(#body)" stroke="#ffdc73" stroke-width="4"/>'
+		# Reuse the actual unique mithai texture beneath the stripes below.
+		svg += '<defs><clipPath id="cut"><path d="'+shape+'"/></clipPath></defs><g clip-path="url(#cut)">'
+		for stripe in [35,78]:
 			if kind == Board.ROW:
-				svg += '<rect x="4" y="%d" width="120" height="15" rx="7" fill="#fff9e4" stroke="#f9d997" stroke-width="2"/>' % stripe
+				svg += '<rect x="3" y="%d" width="122" height="18" rx="8" fill="url(#white)"/>' % stripe
 			else:
-				svg += '<rect y="4" x="%d" height="120" width="15" rx="7" fill="#fff9e4" stroke="#f9d997" stroke-width="2"/>' % stripe
-		svg += '</g><rect x="12" y="16" width="104" height="94" rx="32" fill="none" stroke="#fff4b0" stroke-width="3"/>'
+				svg += '<rect y="3" x="%d" height="122" width="18" rx="8" fill="url(#white)"/>' % stripe
+		svg += '</g><path d="'+shape+'" fill="none" stroke="#fff6c3" stroke-width="2"/>'
 	elif kind == Board.AREA:
-		svg += '<path d="M25 36L3 19L8 58L2 78L26 88M103 36L125 19L120 58L126 78L102 88" fill="url(#ribbon)" stroke="#a96813" stroke-width="3"/><rect x="23" y="14" width="82" height="99" rx="25" fill="url(#body)" stroke="'+dark+'" stroke-width="4"/><path d="M24 43H104V57H24ZM53 15H70V111H53Z" fill="url(#ribbon)" stroke="#fff3b0" stroke-width="2"/><path d="M61 46Q24 12 39 7Q57 1 64 43Q76 0 92 11Q105 28 67 48" fill="url(#ribbon)" stroke="#ac6417" stroke-width="3"/><circle cx="64" cy="49" r="12" fill="#fff4a1" stroke="#c77b13" stroke-width="3"/>'
+		svg += '<path d="M29 37Q3 13 5 36L11 63L5 89Q5 111 29 88M99 37Q125 13 123 36L117 63L123 89Q123 111 99 88" fill="url(#body)" stroke="#ffdf72" stroke-width="3"/><rect x="22" y="10" width="84" height="108" rx="23" fill="url(#body)" stroke="#ffdf72" stroke-width="3"/><path d="M23 51H105V66H23Z" fill="url(#bow)"/><path d="M64 58Q23 21 30 53Q24 91 61 65M66 58Q105 21 98 53Q104 91 69 65M61 66L43 91L63 85L64 69L84 92L82 74L68 64" fill="url(#bow)" stroke="#af0847" stroke-width="2"/><rect x="56" y="49" width="17" height="20" rx="6" fill="url(#bow)" stroke="#ffb0d0" stroke-width="2"/>'
 	elif kind == Board.RAINBOW:
-		svg += '<circle cx="64" cy="63" r="53" fill="url(#choc)" stroke="#f4c070" stroke-width="3"/>'
-		var colors := ["#ff3d60","#38baff","#73e83a","#ffcf24","#bd62ff","#ff8f21"]
-		for n in range(31):
-			var radius := 43.0*sqrt(float(n+1)/31.0)
+		svg += '<circle cx="64" cy="63" r="55" fill="url(#choc)" stroke="#ffc66b" stroke-width="3"/>'
+		var colors := ["#ff2858","#00aaff","#66df17","#ffdd13","#c239ff","#ff8a12"]
+		for n in range(23):
+			var radius := 44.0*sqrt(float(n+1)/23.0)
 			var angle := float(n)*2.399963
 			var p := Vector2(64,63)+Vector2.from_angle(angle)*radius
-			svg += '<circle cx="%.1f" cy="%.1f" r="5.3" fill="%s" stroke="#3d180b" stroke-width="1.2"/><circle cx="%.1f" cy="%.1f" r="1.8" fill="#fff" opacity=".85"/>' % [p.x,p.y,colors[n%6],p.x-1.6,p.y-1.8]
+			svg += '<circle cx="%.1f" cy="%.1f" r="6.5" fill="%s" stroke="#502409" stroke-width="1.4"/><ellipse cx="%.1f" cy="%.1f" rx="3.2" ry="2" fill="#fff" opacity=".8"/>' % [p.x,p.y,colors[n%6],p.x-1.7,p.y-2.3]
 	elif kind == Board.CROSS:
-		svg += '<path d="M64 4L82 38L118 23L105 58L125 83L88 88L64 124L42 88L3 83L23 58L10 23L46 38Z" fill="url(#body)" stroke="#ffdf76" stroke-width="4"/><path d="M27 27L51 59L29 96L64 76L100 96L77 59L101 27L64 49Z" fill="#fff6b1" stroke="#ffb51c" stroke-width="3"/><circle cx="64" cy="63" r="13" fill="#fff"/>'
-	svg += '<ellipse cx="38" cy="28" rx="18" ry="7" transform="rotate(-24 38 28)" fill="#fff" opacity=".86"/><path d="M96 12V30M87 21H105" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>'
+		svg += '<path d="M64 7Q69 7 74 17L88 43L115 47Q128 49 117 60L96 81L101 111Q104 123 92 117L64 103L36 117Q24 123 27 111L32 81L11 60Q0 49 13 47L40 43L54 17Q59 7 64 7Z" fill="url(#body)" stroke="#ffdf72" stroke-width="4"/><path d="M27 43L57 65L31 96L64 77L96 96L72 65L101 43L64 56Z" fill="#fffef2" stroke="#ffce25" stroke-width="4"/>'
+	svg += '<path d="M25 34Q29 19 49 16" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".9"/><ellipse cx="84" cy="101" rx="16" ry="3" fill="#fff" opacity=".3"/></svg>'
 	var img := Image.new()
 	if img.load_svg_from_string(svg) != OK:
 		return candy_icons[art]
+	# Indian sweets keep their real surface texture: boondi, coils, milk or nut grain.
+	if art in [3,4,5,9,10,11] and kind != Board.RAINBOW:
+		var original := candy_icons[art].get_image()
+		if original.is_compressed():
+			original.decompress()
+		original.resize(img.get_width(),img.get_height(),Image.INTERPOLATE_LANCZOS)
+		for y in range(img.get_height()):
+			for x in range(img.get_width()):
+				var p := img.get_pixel(x,y)
+				var o := original.get_pixel(x,y)
+				if p.a > 0.8 and o.a > 0.85 and p.s > 0.36 and absf(p.h-base.h) < 0.15:
+					var detail := clampf(o.v-0.58,-0.45,0.35)
+					p = p.lightened(detail*0.52) if detail > 0.0 else p.darkened(-detail*0.52)
+					img.set_pixel(x,y,p)
 	return ImageTexture.create_from_image(img)
-
 
 func make_blast() -> AudioStreamWAV:
 	var rate := 22050
@@ -1737,7 +1766,8 @@ func draw_sweet_glints() -> void:
 		if board.specials.has(i):
 			var center := b.global_position - fx.global_position + b.size/2.0
 			var pulse := 0.5 + 0.5*sin(world_time*4.5+float(i))
-			fx.draw_arc(center,b.size.x*(0.44+0.025*pulse),0.0,TAU,40,Color(1.0,0.82,0.3,0.24+0.36*pulse),2.5,true)
+			for halo in range(3):
+				fx.draw_arc(center,b.size.x*(0.44+0.025*pulse)+float(halo)*2.0,0.0,TAU,40,Color(1.0,0.72,0.18,(0.28+0.32*pulse)/float(halo+1)),3.0,true)
 		var phase := fposmod(world_time + float(i)*0.173, 4.2 if not board.specials.has(i) else 1.6)
 		if phase > 0.55:
 			continue
