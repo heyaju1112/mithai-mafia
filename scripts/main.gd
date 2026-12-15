@@ -68,6 +68,13 @@ var level_label: Label
 var clearing: Array[int] = []
 var moves := 25
 var score := 0
+var objective_mode := 0
+var collect_type := 0
+var collected := 0
+var collect_goal := 0
+var blockers: Dictionary = {}
+var blocker_goal := 0
+var objective_label: Label
 var target := 1500
 var points := 10
 var busy := false
@@ -128,7 +135,7 @@ func _ready() -> void:
 	var center := CenterContainer.new()
 	margin.add_child(center)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 24)
+	column.add_theme_constant_override("separation", 12)
 	center.add_child(column)
 	var title := make_label("MITTAI CRUSH", 72)
 	column.add_child(title)
@@ -137,6 +144,8 @@ func _ready() -> void:
 	column.add_child(level_label)
 	status = make_label("", 36)
 	column.add_child(status)
+	objective_label = make_label("", 30)
+	column.add_child(objective_label)
 	progress_bar = ProgressBar.new()
 	progress_bar.custom_minimum_size.y = 30
 	progress_bar.show_percentage = false
@@ -236,10 +245,11 @@ func make_label(value: String, font_size: int) -> Label:
 
 func refresh() -> void:
 	level_label.text = "Sweet Adventure  |  Level %d / 20" % level
-	status.text = "Score %d / %d     Moves %d" % [score, target, moves]
-	next_button.visible = ended and score >= target and level < 20
-	progress_bar.max_value = target
-	progress_bar.value = score
+	status.text = "Score %d     Moves %d" % [score, moves]
+	objective_label.text = objective_text()
+	next_button.visible = ended and objective_complete() and level < 20
+	progress_bar.max_value = objective_total()
+	progress_bar.value = objective_progress()
 	for i in range(buttons.size()):
 		var t: int = board.cells[i]
 		var button := buttons[i]
@@ -257,6 +267,13 @@ func refresh() -> void:
 		style.content_margin_bottom = 1
 		style.set_border_width_all(6 if i == selected else 2)
 		style.border_color = Color("#fff700") if i == selected else Color("#c96be4")
+		if blockers.has(i):
+			var layers: int = blockers[i]
+			style.bg_color = Color("#50c8ef") if objective_mode == 2 else Color("#713a24")
+			if i != selected:
+				style.border_color = Color("#dcfaff") if objective_mode == 2 else Color("#eab079")
+				style.set_border_width_all(5 if layers == 1 else 10)
+			button.tooltip_text += " • %d layers remaining" % layers
 		for state in ["normal", "hover", "pressed", "disabled"]:
 			button.add_theme_stylebox_override(state, style)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
@@ -315,6 +332,7 @@ func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = fal
 			if created >= 0:
 				hit.erase(created)
 		hit = board.expand_blasts(hit)
+		apply_objective_hits(hit)
 		score += hit.size() * points * mini(combo, 4)
 		play_sound("blast" if hit.size() >= 8 else ("combo" if combo > 1 or hit.size() >= 4 else "match"))
 		spawn_sparks(hit)
@@ -376,7 +394,8 @@ func load_level() -> void:
 	moves = 25 - floori(float(level - 1) / 4.0)
 	target = 600 + (level - 1) * 65
 	board.start()
-	hint.text = "Tap neighboring sweets or swipe to match three."
+	configure_objective()
+	hint.text = "Match sweets or combine powers!"
 	refresh()
 
 func advance_level() -> void:
@@ -1241,3 +1260,61 @@ func build_splash() -> void:
 	tween.tween_interval(1.1)
 	tween.tween_property(splash,"modulate:a",0.0,0.4)
 	tween.tween_callback(splash.queue_free)
+
+func configure_objective() -> void:
+	blockers.clear()
+	collected = 0
+	collect_goal = 0
+	blocker_goal = 0
+	collect_type = (level - 1) % Board.TYPES
+	objective_mode = 0 if level <= 2 else (level - 2) % 4
+	if objective_mode == 1:
+		collect_goal = 12 + level
+		moves = 26 + floori(float(level)/6.0)
+	elif objective_mode >= 2:
+		var positions: Array[int] = [18,19,20,21,26,27,28,29,34,35,36,37,42,43,44,45,9,14,49,54]
+		var count := mini(20, 5 + floori(float(level)/2.0))
+		for k in range(count):
+			var index := positions[(k + level * 3) % positions.size()]
+			var layers := 2 if objective_mode == 3 and k % 3 == 0 else 1
+			blockers[index] = layers
+			blocker_goal += layers
+		moves = 26 + floori(float(level)/5.0)
+
+func apply_objective_hits(hit: Array[int]) -> void:
+	for i in hit:
+		if objective_mode == 1 and board.cells[i] == collect_type:
+			collected += 1
+		if blockers.has(i):
+			var layers: int = blockers[i] - 1
+			if layers <= 0:
+				blockers.erase(i)
+			else:
+				blockers[i] = layers
+
+func objective_total() -> int:
+	if objective_mode == 1:
+		return collect_goal
+	if objective_mode >= 2:
+		return blocker_goal
+	return target
+
+func objective_progress() -> int:
+	if objective_mode == 1:
+		return mini(collected,collect_goal)
+	if objective_mode >= 2:
+		var remaining := 0
+		for value in blockers.values():
+			remaining += int(value)
+		return blocker_goal - remaining
+	return mini(score,target)
+
+func objective_complete() -> bool:
+	return objective_progress() >= objective_total()
+
+func objective_text() -> String:
+	if objective_mode == 1:
+		return "Collect %s: %d / %d" % [NAMES[active_palette[collect_type]],objective_progress(),collect_goal]
+	if objective_mode >= 2:
+		return "%s layers: %d / %d" % ["Ice" if objective_mode == 2 else "Chocolate",objective_progress(),blocker_goal]
+	return "Target score: %d / %d" % [score,target]
