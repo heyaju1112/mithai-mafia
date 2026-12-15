@@ -34,17 +34,17 @@ func request_auth(method: String, payload: Dictionary) -> Dictionary:
 		return {"error": "Request unsuccessful. Check your details and try again."}
 	return parsed
 
-func authenticate(address: String, password: String, register: bool) -> Dictionary:
-	var result := await request_auth("signUp" if register else "signInWithPassword", {"email": address, "password": password, "returnSecureToken": true})
+# Called only with an ID token obtained from native Google account selection.
+func authenticate_google(google_id_token: String) -> Dictionary:
+	if google_id_token.is_empty():
+		return {"error": "Google sign-in was cancelled"}
+	var result := await request_auth("signInWithIdp", {"postBody": "id_token=" + google_id_token.uri_encode() + "&providerId=google.com", "requestUri": "http://localhost", "returnSecureToken": true, "returnIdpCredential": true})
 	if result.has("idToken"):
 		id_token = str(result["idToken"])
 		uid = str(result["localId"])
-		email = str(result.get("email", address))
+		email = str(result.get("email", ""))
 		return {"ok": true}
-	return {"error": result.get("error", "Authentication failed")}
-
-func reset_password(address: String) -> Dictionary:
-	return await request_auth("sendOobCode", {"requestType": "PASSWORD_RESET", "email": address})
+	return {"error": result.get("error", "Google authentication failed")}
 
 func sign_out() -> void:
 	id_token = ""
