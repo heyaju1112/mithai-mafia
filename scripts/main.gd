@@ -45,6 +45,10 @@ var game_panel: MarginContainer
 var home_panel: CenterContainer
 var progress_bar: ProgressBar
 var result_dialog: AcceptDialog
+var celebration: PanelContainer
+var celebration_title: Label
+var celebration_score: Label
+var celebration_next: Button
 var map_panel: CenterContainer
 var map_buttons: Array[Button] = []
 var selected := -1
@@ -89,7 +93,11 @@ func _ready() -> void:
 	backdrop.fill_from = Vector2(0.5, 0.0)
 	backdrop.fill_to = Vector2(0.5, 1.0)
 	var scenery := TextureRect.new()
-	scenery.texture = backdrop
+	var kingdom_image := Image.new()
+	if kingdom_image.load_svg_from_string("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1080\" height=\"1920\" viewBox=\"0 0 1080 1920\"><defs><linearGradient id=\"s\" x2=\"0\" y2=\"1\"><stop stop-color=\"#198ef4\"/><stop offset=\".55\" stop-color=\"#b6e9ff\"/><stop offset=\"1\" stop-color=\"#ff9cde\"/></linearGradient><linearGradient id=\"h\" x2=\"0\" y2=\"1\"><stop stop-color=\"#c9ff76\"/><stop offset=\"1\" stop-color=\"#28b87f\"/></linearGradient><linearGradient id=\"p\" x2=\"0\" y2=\"1\"><stop stop-color=\"#ffd0ec\"/><stop offset=\".4\" stop-color=\"#ff73bd\"/><stop offset=\"1\" stop-color=\"#ba278a\"/></linearGradient><radialGradient id=\"c\" cx=\"30%\" cy=\"20%\" r=\"80%\"><stop stop-color=\"#fff7ef\"/><stop offset=\".3\" stop-color=\"#ff8bc5\"/><stop offset=\"1\" stop-color=\"#cf1679\"/></radialGradient></defs><rect width=\"1080\" height=\"1920\" fill=\"url(#s)\"/><g fill=\"white\" opacity=\".8\"><ellipse cx=\"90\" cy=\"110\" rx=\"130\" ry=\"48\"/><circle cx=\"90\" cy=\"80\" r=\"62\"/><ellipse cx=\"301\" cy=\"240\" rx=\"130\" ry=\"48\"/><circle cx=\"301\" cy=\"210\" r=\"62\"/><ellipse cx=\"512\" cy=\"370\" rx=\"130\" ry=\"48\"/><circle cx=\"512\" cy=\"340\" r=\"62\"/><ellipse cx=\"723\" cy=\"110\" rx=\"130\" ry=\"48\"/><circle cx=\"723\" cy=\"80\" r=\"62\"/><ellipse cx=\"934\" cy=\"240\" rx=\"130\" ry=\"48\"/><circle cx=\"934\" cy=\"210\" r=\"62\"/><ellipse cx=\"65\" cy=\"370\" rx=\"130\" ry=\"48\"/><circle cx=\"65\" cy=\"340\" r=\"62\"/></g><path d=\"M0 1050Q250 450 480 1050Q790 500 1080 950V1920H0Z\" fill=\"#c9a8fa\"/><path d=\"M0 1260Q210 760 460 1190Q850 730 1080 1160V1920H0Z\" fill=\"url(#h)\"/><g fill=\"#ffe1a1\" stroke=\"#df926b\" stroke-width=\"7\"><rect x=\"380\" y=\"660\" width=\"320\" height=\"400\" rx=\"42\"/><rect x=\"235\" y=\"760\" width=\"155\" height=\"300\" rx=\"30\"/><rect x=\"690\" y=\"760\" width=\"155\" height=\"300\" rx=\"30\"/></g><g fill=\"url(#p)\" stroke=\"#bd3489\" stroke-width=\"6\"><path d=\"M345 680Q540 490 540 435Q575 540 735 680Z\"/><path d=\"M210 780Q312 650 312 600Q335 680 415 780Z\"/><path d=\"M665 780Q765 650 765 600Q790 680 870 780Z\"/></g><g fill=\"#903d8c\"><path d=\"M480 1060V940Q540 855 600 940V1060Z\"/><rect x=\"290\" y=\"825\" width=\"48\" height=\"75\" rx=\"24\"/><rect x=\"742\" y=\"825\" width=\"48\" height=\"75\" rx=\"24\"/></g><path d=\"M0 1390Q260 1110 540 1380Q830 1100 1080 1400V1920H0Z\" fill=\"url(#p)\"/><path d=\"M0 1750Q300 1440 1080 1640V1920H0Z\" fill=\"url(#h)\"/><path d=\"M620 1920C1080 1620 230 1610 520 1370S690 1220 550 1050\" fill=\"none\" stroke=\"#fff1ac\" stroke-width=\"115\"/><path d=\"M80 650v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"80\" cy=\"650\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M55 650q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M1000 750v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"1000\" cy=\"750\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M975 750q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M80 850v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"80\" cy=\"850\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M55 850q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M1000 950v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"1000\" cy=\"950\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M975 950q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M80 1050v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"80\" cy=\"1050\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M55 1050q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M1000 1150v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"1000\" cy=\"1150\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M975 1150q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M80 1250v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"80\" cy=\"1250\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M55 1250q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M1000 1350v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"1000\" cy=\"1350\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M975 1350q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M80 1450v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"80\" cy=\"1450\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M55 1450q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M1000 1550v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"1000\" cy=\"1550\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M975 1550q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M80 1650v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"80\" cy=\"1650\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M55 1650q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/><path d=\"M1000 1750v115\" stroke=\"#fff2cc\" stroke-width=\"18\"/><circle cx=\"1000\" cy=\"1750\" r=\"48\" fill=\"url(#c)\" stroke=\"#fff8dd\" stroke-width=\"5\"/><path d=\"M975 1750q25 -35 50 0q-25 35 -50 0\" fill=\"none\" stroke=\"white\" stroke-width=\"8\"/></svg>") == OK:
+		scenery.texture = ImageTexture.create_from_image(kingdom_image)
+	else:
+		scenery.texture = backdrop
 	scenery.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	scenery.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -101,7 +109,7 @@ func _ready() -> void:
 	land.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(land)
 	land.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	land.draw.connect(draw_land.bind(land))
+	land.hide()
 	land.resized.connect(land.queue_redraw)
 	var margin := MarginContainer.new()
 	game_panel = margin
@@ -189,6 +197,7 @@ func _ready() -> void:
 	build_profile()
 	build_map()
 	build_spin()
+	build_celebration()
 	fx = Control.new()
 	fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fx)
@@ -224,6 +233,7 @@ func refresh() -> void:
 		var button := buttons[i]
 		button.text = ""
 		button.icon = tile_texture(i)
+		button.add_theme_color_override("icon_disabled_color", Color.WHITE)
 		button.modulate = Color(1.4, 1.4, 1.4, 0.2) if i in clearing else Color.WHITE
 		button.tooltip_text = NAMES[active_palette[t]] + (" • Power sweet" if board.specials.has(i) else "")
 		var style := StyleBoxFlat.new()
@@ -333,8 +343,7 @@ func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = fal
 	busy = false
 	refresh()
 	if ended:
-		result_dialog.dialog_text = "★ ★ ★\nSweet victory! Level %d complete.\n+50 coins" % level if score >= target else "Out of moves!\nOne life lost. Try again!"
-		result_dialog.popup_centered(Vector2i(650, 260))
+		show_celebration(score >= target)
 
 func restart_level() -> void:
 	if busy:
@@ -425,9 +434,16 @@ func build_home() -> void:
 	home_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var col := VBoxContainer.new()
 	col.custom_minimum_size.x = 720
-	col.add_theme_constant_override("separation", 36)
+	col.add_theme_constant_override("separation", 15)
 	home_panel.add_child(col)
-	col.add_child(make_label("MITTAI\nCRUSH", 112))
+	var logo_top := make_label("MITTAI", 150)
+	logo_top.add_theme_color_override("font_color", Color("#ffd83b"))
+	logo_top.add_theme_constant_override("outline_size", 18)
+	col.add_child(logo_top)
+	var logo_bottom := make_label("CRUSH", 146)
+	logo_bottom.add_theme_color_override("font_color", Color("#ff74b9"))
+	logo_bottom.add_theme_constant_override("outline_size", 18)
+	col.add_child(logo_bottom)
 	col.add_child(make_label("Match. Crush. Celebrate.", 40))
 	var home_rewards := make_label("", 34)
 	col.add_child(home_rewards)
@@ -444,9 +460,14 @@ func build_home() -> void:
 	var play := Button.new()
 	play.text = "PLAY"
 	decorate_button(play)
+	play.custom_minimum_size.y = 150
+	play.add_theme_font_size_override("font_size", 72)
 	for state in ["normal", "hover", "pressed"]:
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color("#38a924") if state == "normal" else Color("#22851a")
+		style.bg_color = Color("#58d319") if state == "normal" else Color("#279b15")
+		style.shadow_color = Color("#185d19")
+		style.shadow_size = 14
+		style.shadow_offset = Vector2(0, 9)
 		style.set_corner_radius_all(40)
 		style.set_border_width_all(5)
 		style.border_color = Color("#ffda70")
@@ -1030,3 +1051,60 @@ func make_music() -> AudioStreamWAV:
 	stream.loop_begin = 0
 	stream.loop_end = length
 	return stream
+
+func build_celebration() -> void:
+	celebration = PanelContainer.new()
+	add_child(celebration)
+	celebration.custom_minimum_size = Vector2(860, 730)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#fff0c9")
+	style.border_color = Color("#ffcb32")
+	style.set_border_width_all(12)
+	style.set_corner_radius_all(48)
+	style.shadow_color = Color("#6e165bbb")
+	style.shadow_size = 25
+	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		style.set_content_margin(side, 30)
+	celebration.add_theme_stylebox_override("panel", style)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 25)
+	celebration.add_child(col)
+	celebration_title = make_label("", 72)
+	celebration_title.add_theme_color_override("font_color", Color("#ffb321"))
+	col.add_child(celebration_title)
+	celebration_score = make_label("", 46)
+	celebration_score.add_theme_color_override("font_color", Color("#a92672"))
+	celebration_score.add_theme_constant_override("outline_size", 0)
+	col.add_child(celebration_score)
+	celebration_next = Button.new()
+	decorate_button(celebration_next)
+	celebration_next.custom_minimum_size.y = 130
+	col.add_child(celebration_next)
+	celebration_next.pressed.connect(func():
+		celebration.hide()
+		if score >= target and level < 20:
+			advance_level()
+		else:
+			restart_level()
+	)
+	var back := Button.new()
+	back.text = "Level Map"
+	decorate_button(back)
+	col.add_child(back)
+	back.pressed.connect(func():
+		celebration.hide()
+		show_map()
+	)
+	celebration.hide()
+
+func show_celebration(won: bool) -> void:
+	celebration_title.text = "★ ★ ★\nSWEET VICTORY!" if won else "SO CLOSE!"
+	celebration_score.text = "Level %d complete\nScore %d\n+50 coins" % [level, score] if won else "Score %d / %d\nOne life lost" % [score,target]
+	celebration_next.text = "NEXT LEVEL" if won and level < 20 else "PLAY AGAIN"
+	celebration.show()
+	celebration.size = celebration.get_combined_minimum_size()
+	celebration.position = (size - celebration.size) / 2.0
+	celebration.pivot_offset = celebration.size / 2.0
+	celebration.scale = Vector2(0.65,0.65)
+	var tween := create_tween()
+	tween.tween_property(celebration, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
