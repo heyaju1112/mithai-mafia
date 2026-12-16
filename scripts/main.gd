@@ -84,7 +84,7 @@ var booster_badges: Dictionary = {}
 var booster_discs: Dictionary = {}
 const BOOSTER_NAMES = ["Magic Hammer","Magic Drone","Rocket Blast","Magic Shuffle"]
 const BOOSTER_SHORT = ["Hammer","Drone","Rocket","Shuffle"]
-const BOOSTER_DESC = ["Smash one sweet and its blocker","Drop four targeted bombs","Destroy a 6 x 6 area","Shuffle the sweets"]
+const BOOSTER_DESC = ["Smash one sweet and its blocker","Four 3 x 3 bomb zones","Destroy a 6 x 6 area","Shuffle the sweets"]
 var candy_icons: Array[Texture2D] = []
 var game_panel: MarginContainer
 var home_panel: CenterContainer
@@ -363,7 +363,7 @@ func select_tile(index: int) -> void:
 	moves -= 1
 	await resolve_hits(hit, index, not activated)
 
-func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = false) -> void:
+func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = false, already_animated: bool = false) -> void:
 	busy = true
 	combo = 0
 	while not hit.is_empty():
@@ -395,7 +395,7 @@ func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = fal
 		refresh()
 		if not sources.is_empty():
 			await animate_power_execution(hit,direct_hit,sources)
-		else:
+		elif not (already_animated and combo == 1):
 			play_sound(effect)
 			spawn_sparks(hit)
 			clearing = hit.duplicate()
@@ -2760,53 +2760,120 @@ func rocket_targets(index: int) -> Array[int]:
 				result.append(i)
 	return result
 
+func drone_blast_area(center: int) -> Array[int]:
+	var result: Array[int] = []
+	var cx := center % Board.SIZE
+	var cy := floori(float(center)/Board.SIZE)
+	for y in range(cy-1,cy+2):
+		for x in range(cx-1,cx+2):
+			if x < 0 or x >= Board.SIZE or y < 0 or y >= Board.SIZE:
+				continue
+			var tile := y*Board.SIZE+x
+			if board.playable(tile) and board.cells[tile] != Board.INGREDIENT:
+				result.append(tile)
+	return result
+
 func drone_targets() -> Array[int]:
-	var priority: Array[int] = []
-	var other: Array[int] = []
-	for i in range(board.cells.size()):
-		if not board.playable(i) or board.cells[i] == Board.INGREDIENT:
-			continue
-		if blockers.has(i) or (objective_mode == 1 and board.cells[i] == collect_type):
-			priority.append(i)
-		elif objective_mode == 4 and board.playable(i-Board.SIZE) and board.cells[i-Board.SIZE] == Board.INGREDIENT:
-			priority.append(i)
-		else:
-			other.append(i)
-	priority.shuffle()
-	other.shuffle()
-	priority.append_array(other)
-	return priority.slice(0,mini(4,priority.size()))
+	var result: Array[int] = []
+	# Choose one full 3x3 footprint inside each quadrant, clockwise.
+	for quadrant in [Vector2i(0,0),Vector2i(4,0),Vector2i(4,4),Vector2i(0,4)]:
+		var best := -1
+		var best_score := -1.0
+		for y in range(quadrant.y+1,quadrant.y+3):
+			for x in range(quadrant.x+1,quadrant.x+3):
+				var center := y*Board.SIZE+x
+				var area := drone_blast_area(center)
+				if area.is_empty():
+					continue
+				var rating := float(area.size())+randf()*0.2
+				for tile in area:
+					if blockers.has(tile):
+						rating += 3.0+float(blockers[tile])
+					if objective_mode == 1 and board.cells[tile] == collect_type:
+						rating += 3.0
+					if objective_mode == 4 and board.playable(tile-Board.SIZE) and board.cells[tile-Board.SIZE] == Board.INGREDIENT:
+						rating += 4.0
+				if rating > best_score:
+					best_score = rating
+					best = center
+		if best >= 0:
+			result.append(best)
+	return result
+
+func drone_bomb_visual(center: Vector2) -> Node2D:
+	var bomb := Node2D.new()
+	fx.add_child(bomb)
+	bomb.position = center
+	for layer in range(3):
+		var shape := Polygon2D.new()
+		var vertices := PackedVector2Array()
+		var radius: float = [23.0,19.0,7.0][layer]
+		for k in range(32):
+			vertices.append(Vector2.from_angle(float(k)*TAU/32.0)*radius)
+		shape.polygon = vertices
+		shape.color = [Color("#24182e"),Color("#70455c"),Color("#e2b0b9")][layer]
+		shape.position = [Vector2.ZERO,Vector2(-2,-2),Vector2(-8,-9)][layer]
+		bomb.add_child(shape)
+	var fuse := Line2D.new()
+	fuse.width = 6.0
+	fuse.default_color = Color("#ffc467")
+	fuse.points = PackedVector2Array([Vector2(0,-19),Vector2(7,-30),Vector2(16,-32)])
+	bomb.add_child(fuse)
+	return bomb
 
 func launch_drone() -> void:
-	var hit := drone_targets()
-	if hit.is_empty() or not rewards.use_booster("drone"):
+	var centers := drone_targets()
+	if centers.is_empty() or not rewards.use_booster("drone"):
 		return
 	busy = true
 	refresh()
-	hint.text = "Drone targeting mission sweets..."
-	var craft := booster_sprite("drone",Vector2(110,480),174)
-	for i in hit:
-		var destination := power_center(i)
-		var tw := create_tween()
-		tw.tween_property(craft,"position",destination-Vector2(87,190),0.48).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		await tw.finished
-		var bomb := ColorRect.new()
-		bomb.color = Color("#ffb72a")
-		bomb.size = Vector2(20,20)
-		bomb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		fx.add_child(bomb)
-		bomb.position = destination-Vector2(10,80)
+	hint.text = "Drone preparing for takeoff..."
+	var craft := booster_sprite("drone",Vector2(110,480),190)
+	craft.pivot_offset = craft.size/2.0
+	craft.modulate.a = 0.0
+	var appear := create_tween()
+	appear.tween_property(craft,"modulate:a",1.0,0.35)
+	await appear.finished
+	var hits: Array[int] = []
+	var revealed: Dictionary = {}
+	for n in range(centers.size()):
+		var center := centers[n]
+		var area := drone_blast_area(center)
+		var destination := power_center(center)
+		var hover := destination-Vector2(craft.size.x/2.0,craft.size.y/2.0+110)
+		hint.text = "Drone approaching zone %d / 4" % (n+1)
+		var flight := create_tween()
+		flight.tween_property(craft,"rotation",-0.10,0.15)
+		flight.tween_property(craft,"position",hover,0.68).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		flight.parallel().tween_property(craft,"rotation",0.0,0.68)
+		await flight.finished
+		for tile in area:
+			power_ring(power_center(tile),buttons[tile].size.x*0.48,Color("#ffe09c"),0.55)
+		hint.text = "Target locked — bomb %d / 4" % (n+1)
+		await get_tree().create_timer(0.30).timeout
+		var bomb := drone_bomb_visual(craft.position+Vector2(craft.size.x/2.0,craft.size.y*0.77))
+		play_impact("beam_fx")
 		var drop := create_tween()
-		drop.tween_property(bomb,"position",destination-Vector2(10,10),0.25)
+		drop.tween_property(bomb,"position",destination,0.43).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		drop.parallel().tween_property(bomb,"rotation",0.65,0.43)
 		await drop.finished
 		bomb.queue_free()
 		play_impact("boom_fx")
-		power_ring(destination,90,Color("#ffca52"),0.45)
-		burst_cloud(destination,92)
-		buttons[i].modulate = Color(1.5,1.3,1.1,0.35)
-		await get_tree().create_timer(0.15).timeout
+		var width := buttons[center].size.x
+		burst_cloud(destination,width*1.65)
+		power_ring(destination,width*1.75,Color("#ff9d38"),0.65)
+		power_ring(destination,width*1.15,Color("#fff1ad"),0.45)
+		for tile in area:
+			if tile not in hits:
+				hits.append(tile)
+		reveal_power_targets(area,revealed)
+		await get_tree().create_timer(0.48).timeout
+	var exit_flight := create_tween().set_parallel(true)
+	exit_flight.tween_property(craft,"position",craft.position+Vector2(-350,-260),0.48).set_trans(Tween.TRANS_SINE)
+	exit_flight.tween_property(craft,"modulate:a",0.0,0.48)
+	await exit_flight.finished
 	craft.queue_free()
-	await resolve_hits(hit)
+	await resolve_hits(hits,-1,false,true)
 
 func shuffle_with_effect() -> void:
 	if not rewards.use_booster("shuffle"):
