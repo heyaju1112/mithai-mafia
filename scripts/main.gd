@@ -1961,3 +1961,8 @@ func animate_power_execution(hit: Array[int], direct_hit: Array[int], sources: D
 	reveal_power_targets(hit,revealed)
 	await get_tree().create_timer(0.18).timeout
 
+
+func play_sound(key: String) -> void:
+	if sound_enabled and is_instance_valid(sound) and tones.has(key):
+		sound.stream = tones[key]
+		sound.play()
