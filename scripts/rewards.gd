@@ -13,6 +13,9 @@ var next_spin := 0
 var hammer := 0
 var shuffle := 0
 var extra_moves := 0
+var rocket := 0
+var rainbow := 0
+const PRICES := {"hammer":100,"shuffle":150,"rocket":200,"extra_moves":250,"rainbow":350}
 
 func now() -> int:
 	return int(Time.get_unix_time_from_system())
@@ -27,11 +30,13 @@ func load_state() -> void:
 		hammer = maxi(0, int(cfg.get_value("reward", "hammer", 0)))
 		shuffle = maxi(0, int(cfg.get_value("reward", "shuffle", 0)))
 		extra_moves = maxi(0, int(cfg.get_value("reward", "extra_moves", 0)))
+		rocket = maxi(0,int(cfg.get_value("reward","rocket",0)))
+		rainbow = maxi(0,int(cfg.get_value("reward","rainbow",0)))
 	recover()
 
 func save_state() -> void:
 	var cfg := ConfigFile.new()
-	for key in ["lives", "coins", "next_life", "next_spin", "hammer", "shuffle", "extra_moves"]:
+	for key in ["lives", "coins", "next_life", "next_spin", "hammer", "shuffle", "extra_moves", "rocket", "rainbow"]:
 		cfg.set_value("reward", key, get(key))
 	var err := cfg.save(SAVE_PATH)
 	if err != OK:
@@ -94,3 +99,20 @@ func spin() -> int:
 		5: extra_moves += 1
 	save_state()
 	return index
+
+func buy_booster(kind: String) -> bool:
+	if not PRICES.has(kind) or coins < int(PRICES[kind]):
+		return false
+	var old_coins := coins
+	var old_count := int(get(kind))
+	coins -= int(PRICES[kind])
+	set(kind,old_count+1)
+	save_state()
+	return true
+
+func use_booster(kind: String) -> bool:
+	if not PRICES.has(kind) or int(get(kind)) <= 0:
+		return false
+	set(kind,int(get(kind))-1)
+	save_state()
+	return true

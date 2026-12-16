@@ -250,9 +250,9 @@ func make_special(hit: Array[int], preferred: int = -1) -> int:
 		if h >= 5 or v >= 5:
 			kind = RAINBOW
 		elif h >= 3 and v >= 3:
-			kind = CROSS
-		elif square_at(i):
 			kind = AREA
+		elif square_at(i):
+			kind = CROSS
 		elif h >= 4:
 			kind = ROW
 		elif v >= 4:

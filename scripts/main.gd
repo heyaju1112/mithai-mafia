@@ -68,6 +68,19 @@ var extra_button: Button
 var shuffle_button: Button
 var hammer_button: Button
 var hammer_armed := false
+var armed_booster := ""
+var shop_panel: Control
+var guide_panel: Control
+var shop_balance: Label
+var shop_message: Label
+var booster_buttons: Dictionary = {}
+var shop_buttons: Dictionary = {}
+var shop_counts: Dictionary = {}
+var shop_from_game := false
+const BOOSTER_KEYS = ["hammer","shuffle","rocket","extra_moves","rainbow"]
+const BOOSTER_NAMES = ["Royal Hammer","Magic Shuffle","Rocket Blast","Extra Moves","Rainbow Crush"]
+const BOOSTER_SHORT = ["Hammer","Shuffle","Rocket","+5 Moves","Rainbow"]
+const BOOSTER_DESC = ["Remove one sweet","Refresh the board","Clear a selected row","Add five moves","Clear one sweet color"]
 var candy_icons: Array[Texture2D] = []
 var game_panel: MarginContainer
 var home_panel: CenterContainer
@@ -151,6 +164,8 @@ func _ready() -> void:
 	build_booster_icons()
 	booster_icons["Hammer"] = premium["hammer"]
 	booster_icons["Shuffle"] = premium["shuffle"]
+	booster_icons["Rocket"] = make_power_art(0,Board.ROW)
+	booster_icons["Rainbow"] = make_power_art(0,Board.RAINBOW)
 	build_audio()
 	var scenery := art_rect(premium["backdrop"])
 	add_child(scenery)
@@ -196,33 +211,7 @@ func _ready() -> void:
 	hint = make_label("", 32)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(hint)
-	var booster_heading := make_label("BOOSTERS", 34)
-	column.add_child(booster_heading)
-	var boosters := HBoxContainer.new()
-	boosters.add_theme_constant_override("separation", 12)
-	column.add_child(boosters)
-	for kind in ["Hammer", "Shuffle", "+5 Moves"]:
-		var b := Button.new()
-		b.text = kind
-		b.icon = booster_icons[kind]
-		b.expand_icon = true
-		b.add_theme_constant_override("icon_max_width", 78)
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		decorate_button(b)
-		b.add_theme_font_size_override("font_size", 28)
-		b.custom_minimum_size.y = 125
-		boosters.add_child(b)
-		if kind == "Hammer":
-			hammer_button = b
-			b.pressed.connect(arm_hammer)
-		elif kind == "Shuffle":
-			shuffle_button = b
-			b.pressed.connect(use_shuffle)
-		else:
-			extra_button = b
-			b.pressed.connect(use_extra_moves)
+	build_booster_bar(column)
 	# The actual actions live in the top navigation and result overlay.
 	next_button = Button.new()
 	add_child(next_button)
@@ -236,6 +225,7 @@ func _ready() -> void:
 	build_profile()
 	build_map()
 	build_spin()
+	build_power_pages()
 	build_celebration()
 	build_game_settings()
 	fx = Control.new()
@@ -323,6 +313,9 @@ func refresh() -> void:
 func select_tile(index: int) -> void:
 	reset_move_hint()
 	if not board.playable(index) or busy or ended:
+		return
+	if armed_booster != "":
+		await apply_selected_booster(index)
 		return
 	if hammer_armed:
 		if board.cells[index] == Board.INGREDIENT:
@@ -450,6 +443,7 @@ func restart_level() -> void:
 	load_level()
 
 func load_level() -> void:
+	armed_booster = ""
 	reset_move_hint()
 	active_palette = PALETTES[floori(float(level - 1) / 5.0) % PALETTES.size()]
 	hammer_armed = false
@@ -483,6 +477,8 @@ func tile_at(pos: Vector2) -> int:
 	return -1
 
 func _input(event: InputEvent) -> void:
+	if (is_instance_valid(shop_panel) and shop_panel.visible) or (is_instance_valid(guide_panel) and guide_panel.visible):
+		return
 	if is_instance_valid(settings_panel) and settings_panel.visible:
 		return
 	if not (event is InputEventMouseButton) or event.button_index != MOUSE_BUTTON_LEFT:
@@ -498,6 +494,9 @@ func _input(event: InputEvent) -> void:
 		return
 	var delta: Vector2 = event.position - pointer_start
 	if delta.length() < 40.0:
+		select_tile(first)
+		return
+	if armed_booster != "":
 		select_tile(first)
 		return
 	var second := first
@@ -569,6 +568,11 @@ func build_home() -> void:
 	decorate_button(levels_button)
 	col.add_child(levels_button)
 	levels_button.pressed.connect(show_map)
+	var shop_link := Button.new()
+	shop_link.text = "Coin Shop  •  Game Powers"
+	decorate_button(shop_link)
+	col.add_child(shop_link)
+	shop_link.pressed.connect(open_coin_shop)
 	var lucky := Button.new()
 	lucky.text = "Daily Spin"
 	decorate_button(lucky)
@@ -728,13 +732,7 @@ func update_rewards() -> void:
 		var left: int = maxi(0, rewards.next_spin - rewards.now())
 		spin_button.disabled = spinning or left > 0
 		spin_button.text = "Spin free" if left == 0 else "Next spin in " + clock_text(left)
-	if is_instance_valid(hammer_button):
-		hammer_button.text = "Hammer %d" % rewards.hammer
-		shuffle_button.text = "Shuffle %d" % rewards.shuffle
-		extra_button.text = "+5 Moves %d" % rewards.extra_moves
-		hammer_button.disabled = busy or ended or rewards.hammer <= 0
-		shuffle_button.disabled = busy or ended or rewards.shuffle <= 0
-		extra_button.disabled = busy or ended or rewards.extra_moves <= 0
+	refresh_booster_ui()
 
 func arm_hammer() -> void:
 	if busy or ended or rewards.hammer <= 0:
@@ -1223,11 +1221,11 @@ func tile_texture(i: int) -> Texture2D:
 
 func power_name(kind: int) -> String:
 	match kind:
-		Board.ROW: return "Horizontal Stripe"
-		Board.COLUMN: return "Vertical Stripe"
-		Board.AREA: return "Wrapped Bomb"
-		Board.RAINBOW: return "Rainbow Truffle"
-		Board.CROSS: return "Cross Lightning"
+		Board.ROW: return "Stripe Blast (row)"
+		Board.COLUMN: return "Stripe Blast (column)"
+		Board.AREA: return "Mithai Bomb"
+		Board.RAINBOW: return "Rainbow Laddu"
+		Board.CROSS: return "Royal Cross"
 	return ""
 
 func make_power_art(art: int, kind: int) -> Texture2D:
@@ -2261,6 +2259,14 @@ func build_game_header(column: VBoxContainer) -> void:
 	score_timeline.size = Vector2(790,114)
 	score_timeline.draw.connect(draw_score_timeline)
 	score_timeline.resized.connect(score_timeline.queue_redraw)
+	var shop_hit := Button.new()
+	shop_hit.text = "+"
+	decorate_button(shop_hit)
+	shop_hit.add_theme_font_size_override("font_size",32)
+	header.add_child(shop_hit)
+	shop_hit.position = Vector2(250,151)
+	shop_hit.size = Vector2(58,55)
+	shop_hit.pressed.connect(open_coin_shop)
 	header.custom_minimum_size.y = 555
 
 func refresh_mission() -> void:
@@ -2445,3 +2451,211 @@ func hud_art_button(parent: Control, key: String, bounds: Rect2, action: Callabl
 	b.size = bounds.size
 	b.pressed.connect(action)
 	return b
+
+func booster_art(key: String) -> Texture2D:
+	var index: int = BOOSTER_KEYS.find(key)
+	return booster_icons[BOOSTER_SHORT[index]]
+
+func build_booster_bar(column: VBoxContainer) -> void:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation",8)
+	column.add_child(bar)
+	for key in BOOSTER_KEYS:
+		var b := Button.new()
+		b.icon = booster_art(key)
+		b.expand_icon = true
+		b.add_theme_constant_override("icon_max_width",92)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		decorate_button(b)
+		b.add_theme_font_size_override("font_size",23)
+		b.custom_minimum_size = Vector2(0,142)
+		bar.add_child(b)
+		booster_buttons[key] = b
+		b.pressed.connect(choose_booster.bind(key))
+	var links := HBoxContainer.new()
+	links.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(links)
+	for title in ["COIN SHOP","POWER GUIDE"]:
+		var link := Button.new()
+		link.text = title
+		link.add_theme_font_size_override("font_size",26)
+		decorate_button(link)
+		link.custom_minimum_size.y = 65
+		links.add_child(link)
+		if title == "COIN SHOP":
+			link.pressed.connect(open_coin_shop)
+		else:
+			link.pressed.connect(open_power_guide)
+
+func refresh_booster_ui() -> void:
+	for key in booster_buttons:
+		var b: Button = booster_buttons[key]
+		var count := int(rewards.get(key))
+		var index: int = BOOSTER_KEYS.find(key)
+		b.text = "%s  %s" % [BOOSTER_SHORT[index],str(count) if count > 0 else "+"]
+		b.disabled = busy or ended
+		b.modulate = Color("#fff0a0") if armed_booster == key else Color.WHITE
+	if is_instance_valid(shop_balance):
+		shop_balance.text = "%d coins available" % rewards.coins
+	for key in shop_buttons:
+		var b: Button = shop_buttons[key]
+		b.disabled = rewards.coins < int(Rewards.PRICES[key])
+		var l: Label = shop_counts[key]
+		l.text = "Owned: %d" % int(rewards.get(key))
+
+func choose_booster(key: String) -> void:
+	if busy or ended:
+		return
+	if int(rewards.get(key)) <= 0:
+		open_coin_shop()
+		return
+	hammer_armed = false
+	if armed_booster == key:
+		armed_booster = ""
+		hint.text = "Power cancelled"
+		refresh()
+		return
+	armed_booster = ""
+	selected = -1
+	match key:
+		"shuffle":
+			use_shuffle()
+		"extra_moves":
+			use_extra_moves()
+		_:
+			armed_booster = key
+			hint.text = "Tap a sweet to " + ("clear its row" if key == "rocket" else ("clear its color" if key == "rainbow" else "remove it"))
+			refresh()
+
+func apply_selected_booster(index: int) -> void:
+	if not board.playable(index) or board.cells[index] == Board.INGREDIENT:
+		return
+	var key := armed_booster
+	armed_booster = ""
+	if not rewards.use_booster(key):
+		refresh()
+		return
+	selected = -1
+	var hit: Array[int] = [index]
+	if key == "rocket":
+		board.specials[index] = Board.ROW
+	elif key == "rainbow":
+		board.specials[index] = Board.RAINBOW
+	await resolve_hits(hit)
+
+func build_power_pages() -> void:
+	shop_panel = make_power_overlay()
+	var shop_col := power_page_content(shop_panel,"COIN SHOP")
+	shop_balance = make_label("",42)
+	shop_col.add_child(shop_balance)
+	for i in range(BOOSTER_KEYS.size()):
+		var key: String = BOOSTER_KEYS[i]
+		var panel := PanelContainer.new()
+		panel.add_theme_stylebox_override("panel",gold_panel())
+		shop_col.add_child(panel)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation",16)
+		panel.add_child(row)
+		row.add_child(hud_icon(booster_art(key),Vector2(100,100)))
+		var details := VBoxContainer.new()
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(details)
+		var name_label := hud_label(BOOSTER_NAMES[i],32,Color("#681252"))
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		details.add_child(name_label)
+		var desc := hud_label(BOOSTER_DESC[i],25,Color("#681252"))
+		desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		details.add_child(desc)
+		var count := hud_label("",24,Color("#96345e"))
+		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		details.add_child(count)
+		shop_counts[key] = count
+		var buy := Button.new()
+		buy.text = "%d coins" % int(Rewards.PRICES[key])
+		decorate_button(buy)
+		buy.add_theme_font_size_override("font_size",28)
+		buy.custom_minimum_size.x = 220
+		buy.pressed.connect(buy_power.bind(key))
+		row.add_child(buy)
+		shop_buttons[key] = buy
+	shop_message = make_label("Win levels to earn coins",28)
+	shop_col.add_child(shop_message)
+	var guide_link := Button.new()
+	guide_link.text = "Game Powers Guide"
+	decorate_button(guide_link)
+	shop_col.add_child(guide_link)
+	guide_link.pressed.connect(func(): shop_panel.hide(); open_power_guide())
+	add_power_back(shop_col,shop_panel)
+	guide_panel = make_power_overlay()
+	var guide_col := power_page_content(guide_panel,"GAME POWERS")
+	var names := ["Stripe Blast","Mithai Bomb","Rainbow Laddu","Royal Cross"]
+	var descriptions := ["Match 4 in a line • Clear one row or column","Match a T or L of 5 • Clear nearby sweets","Match 5 in a line • Clear a sweet color","Match a square of 4 • Clear row and column"]
+	var kinds := [Board.ROW,Board.AREA,Board.RAINBOW,Board.CROSS]
+	for i in range(names.size()):
+		var panel := PanelContainer.new()
+		panel.add_theme_stylebox_override("panel",gold_panel())
+		guide_col.add_child(panel)
+		var row := HBoxContainer.new()
+		panel.add_child(row)
+		row.add_child(hud_icon(make_power_art(i,kinds[i]),Vector2(116,116)))
+		var details := VBoxContainer.new()
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(details)
+		details.add_child(hud_label(names[i],36,Color("#681252")))
+		var desc := hud_label(descriptions[i],28,Color("#681252"))
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		details.add_child(desc)
+	guide_col.add_child(make_label("Swap two powers for a bigger blast!",30))
+	add_power_back(guide_col,guide_panel)
+	shop_panel.hide()
+	guide_panel.hide()
+
+func make_power_overlay() -> Control:
+	var overlay := Control.new()
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shade := ColorRect.new()
+	shade.color = Color(0.12,0.02,0.20,0.94)
+	overlay.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return overlay
+
+func power_page_content(overlay: Control, heading: String) -> VBoxContainer:
+	var center := CenterContainer.new()
+	overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var col := VBoxContainer.new()
+	col.custom_minimum_size.x = 920
+	col.add_theme_constant_override("separation",16)
+	center.add_child(col)
+	col.add_child(make_label(heading,68))
+	return col
+
+func add_power_back(col: VBoxContainer, overlay: Control) -> void:
+	var back := Button.new()
+	back.text = "BACK"
+	decorate_button(back)
+	col.add_child(back)
+	back.pressed.connect(func(): overlay.hide(); reset_move_hint())
+
+func open_coin_shop() -> void:
+	if busy:
+		return
+	shop_panel.show()
+	shop_message.text = "Win levels to earn coins"
+	refresh_booster_ui()
+
+func open_power_guide() -> void:
+	if busy:
+		return
+	guide_panel.show()
+
+func buy_power(key: String) -> void:
+	if rewards.buy_booster(key):
+		shop_message.text = "Purchased " + str(BOOSTER_NAMES[BOOSTER_KEYS.find(key)])
+		play_sound("power")
+	else:
+		shop_message.text = "Not enough coins"
+	refresh_booster_ui()
