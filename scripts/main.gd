@@ -2175,7 +2175,8 @@ func build_game_header(column: VBoxContainer) -> void:
 	top.add_theme_constant_override("separation",8)
 	column.add_child(top)
 	top.add_child(hud_button("home",show_map))
-	var life := hud_panel(top,"pink",Vector2(208,104))
+	var life := hud_panel(top,"pink",Vector2(248,104))
+	life.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	compact_hud_style(life,"pink")
 	var life_row := HBoxContainer.new()
 	life_row.add_theme_constant_override("separation",8)
@@ -2189,11 +2190,11 @@ func build_game_header(column: VBoxContainer) -> void:
 	game_life_clock = hud_label("Full lives",23,Color("#ffe18a"))
 	life_text.add_child(game_life_clock)
 	var brand := art_rect(premium["logo"])
-	brand.custom_minimum_size = Vector2(240,138)
+	brand.custom_minimum_size = Vector2(310,138)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	top.add_child(brand)
-	var profile := hud_panel(top,"purple",Vector2(185,104))
+	var profile := hud_panel(top,"purple",Vector2(220,104))
 	compact_hud_style(profile,"purple")
 	var profile_row := HBoxContainer.new()
 	profile_row.add_theme_constant_override("separation",6)
@@ -2201,25 +2202,29 @@ func build_game_header(column: VBoxContainer) -> void:
 	game_avatar = hud_icon(candy_icons[player.avatar],Vector2(60,60))
 	profile_row.add_child(game_avatar)
 	game_username = hud_label(player.username,25)
-	game_username.custom_minimum_size.x = 75
+	game_username.custom_minimum_size.x = 95
 	game_username.clip_text = true
 	game_username.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	game_username.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	profile_row.add_child(game_username)
 	game_mute = hud_button("music" if sound_enabled else "mute",toggle_sound)
 	game_mute.tooltip_text = "Toggle sound"
-	top.add_child(game_mute)
+	
 	var settings := hud_button("gear",show_game_settings)
 	settings.tooltip_text = "Settings"
-	top.add_child(settings)
+	
 	var second := HBoxContainer.new()
 	second.add_theme_constant_override("separation",12)
 	column.add_child(second)
-	var banner := hud_panel(second,"ribbon",Vector2(0,82))
+	second.add_child(game_mute)
+	second.add_child(settings)
+	var banner := hud_panel(second,"ribbon",Vector2(0,86))
+	compact_hud_style(banner,"ribbon")
 	banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	level_label = hud_label("",32)
 	banner.add_child(level_label)
-	var coins := hud_panel(second,"purple",Vector2(212,72))
+	var coins := hud_panel(second,"purple",Vector2(212,86))
+	compact_hud_style(coins,"purple")
 	var coins_row := HBoxContainer.new()
 	coins.add_child(coins_row)
 	coins_row.add_child(hud_icon(hud_symbol("coin"),Vector2(48,48)))
@@ -2237,15 +2242,11 @@ func build_game_header(column: VBoxContainer) -> void:
 	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text_col.add_theme_constant_override("separation",1)
 	mission_row.add_child(text_col)
-	var mission_title := hud_panel(text_col,"pink",Vector2(0,47))
-	compact_hud_style(mission_title,"pink")
-	mission_title.add_child(hud_label("MISSION",25,Color("#fff4d5")))
+	text_col.add_child(hud_label("MISSION",27,Color("#a52a71")))
 	objective_label = hud_label("",32,Color("#581348"))
 	text_col.add_child(objective_label)
-	var count_pill := hud_panel(text_col,"purple",Vector2(0,49))
-	compact_hud_style(count_pill,"purple")
-	mission_count = hud_label("",30,Color("#fff6d6"))
-	count_pill.add_child(mission_count)
+	mission_count = hud_label("",35,Color("#8c1667"))
+	text_col.add_child(mission_count)
 	var moves_panel := hud_panel(mission_row,"purple",Vector2(180,100))
 	var moves_col := VBoxContainer.new()
 	moves_col.add_theme_constant_override("separation",0)
@@ -2313,8 +2314,8 @@ func draw_score_timeline() -> void:
 	track.border_color = Color("#e18bed")
 	track.set_border_width_all(2)
 	track.set_corner_radius_all(15)
-	var start := 25.0
-	var span := maxf(1.0,w-70.0)
+	var start := 44.0
+	var span := maxf(1.0,w-100.0)
 	c.draw_style_box(track,Rect2(start,39,span,24))
 	var first_goal := target if objective_mode == 0 else maxi(1000,roundi(float(target)/500.0)*500)
 	var goals: Array[int] = [first_goal,first_goal*2,first_goal*3]
@@ -2338,7 +2339,7 @@ func draw_score_timeline() -> void:
 		var outline := star.duplicate()
 		outline.append(star[0])
 		c.draw_polyline(outline,Color("#fff2af"),2.5,true)
-		c.draw_string(font,Vector2(x-43,89),str(goals[i]),HORIZONTAL_ALIGNMENT_CENTER,86,23,Color("#fff3c5"))
+		c.draw_string(font,Vector2(x-43,87),str(goals[i]),HORIZONTAL_ALIGNMENT_CENTER,86,23,Color("#fff3c5"))
 
 func compact_hud_style(panel: PanelContainer, kind: String) -> void:
 	var style := royal_hud_skin(kind).duplicate() as StyleBoxTexture
@@ -2349,32 +2350,37 @@ func compact_hud_style(panel: PanelContainer, kind: String) -> void:
 	panel.add_theme_stylebox_override("panel",style)
 
 func royal_hud_skin(kind: String) -> StyleBoxTexture:
-	var key := "royal_"+kind
+	var key := "fixed_royal_"+kind
 	if glossy_styles.has(key):
 		return glossy_styles[key]
-	var palette: Array[String] = ["#f65bba","#c40064","#8f0048","#520239"]
+	var colors: Array[String] = ["#ef3696","#ac075c","#71023e"]
 	if kind in ["purple","round"]:
-		palette = ["#da5ef7","#9f159e","#660477","#39044e"]
+		colors = ["#c844c5","#8e147d","#53045b"]
 	if kind == "cream":
-		palette = ["#fffdf2","#fff2d7","#ffdfac","#f8c58a"]
-	var svg: String = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="180" viewBox="0 0 640 180"><defs><linearGradient id="g" x1="0%" y1="0%" x2="0%" y2="100%"><stop stop-color="#fffbe1"/><stop offset=".12" stop-color="#ffe871"/><stop offset=".30" stop-color="#f19c03"/><stop offset=".48" stop-color="#fff5a2"/><stop offset=".64" stop-color="#bc6000"/><stop offset=".82" stop-color="#ffb320"/><stop offset="1" stop-color="#fff2a3"/></linearGradient><linearGradient id="f" x1="0%" y1="0%" x2="0%" y2="100%"><stop stop-color="%s"/><stop offset=".27" stop-color="%s"/><stop offset=".68" stop-color="%s"/><stop offset="1" stop-color="%s"/></linearGradient><linearGradient id="h" x1="0%%" y1="0%%" x2="0%%" y2="100%%"><stop stop-color="#fff" stop-opacity=".72"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>' 
-	# Replace placeholders directly to avoid interpreting percentage coordinates.
-	for value in palette:
-		var at := svg.find("%s")
-		svg = svg.substr(0,at)+value+svg.substr(at+2)
-	svg = svg.replace("%%","%")
-	svg += '<rect x="8" y="18" width="624" height="155" rx="72" fill="#4b063d" opacity=".6"/><rect x="5" y="4" width="630" height="160" rx="76" fill="url(#g)" stroke="#a9580a" stroke-width="3"/><rect x="10" y="9" width="620" height="149" rx="71" fill="none" stroke="#fffad0" stroke-width="3"/><rect x="18" y="16" width="604" height="135" rx="64" fill="url(#f)" stroke="#a34b05" stroke-width="3"/><rect x="23" y="21" width="594" height="125" rx="59" fill="none" stroke="#ffe4a0" stroke-width="2"/><path d="M42 50Q53 25 91 25H549Q588 25 598 50Q440 36 320 44Q180 36 42 50Z" fill="url(#h)"/><path d="M54 134Q320 156 586 134" fill="none" stroke="#fff4b1" stroke-width="2" opacity=".65"/>'
-	if kind in ["ribbon","cream"]:
-		svg += '<g fill="none" stroke="#b76408" stroke-width="9" stroke-linecap="round"><path d="M53 119Q12 129 27 98Q43 79 54 98Q57 111 43 113M587 119Q628 129 613 98Q597 79 586 98Q583 111 597 113"/></g><g fill="none" stroke="#ffcf48" stroke-width="5" stroke-linecap="round"><path d="M53 116Q12 126 27 95Q43 76 54 95Q57 108 43 110M587 116Q628 126 613 95Q597 76 586 95Q583 108 597 110"/></g>'
-	svg += '<path d="M35 21L40 9L45 21L57 26L45 31L40 43L35 31L23 26Z" fill="#fffde6"/><ellipse cx="592" cy="27" rx="11" ry="4" fill="#fffdf0" opacity=".9"/></svg>'
+		colors = ["#fffaf0","#ffebce","#ffd7a4"]
+	var w := 640
+	var h := 140
+	if kind == "round":
+		w = 144
+		h = 144
+	var r := 26 if kind == "cream" or kind == "ribbon" else 62
+	var svg: String = '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">' % [w,h,w,h]
+	svg += '<defs><linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff5b5"/><stop offset=".22" stop-color="#ffc835"/><stop offset=".48" stop-color="#fff1a1"/><stop offset=".74" stop-color="#c7790b"/><stop offset="1" stop-color="#ffdf63"/></linearGradient><linearGradient id="face" x2="0" y2="1"><stop stop-color="'+colors[0]+'"/><stop offset=".45" stop-color="'+colors[1]+'"/><stop offset="1" stop-color="'+colors[2]+'"/></linearGradient></defs>'
+	svg += '<rect x="4" y="9" width="%d" height="%d" rx="%d" fill="#4a1249" opacity=".55"/>' % [w-8,h-10,r]
+	svg += '<rect x="3" y="3" width="%d" height="%d" rx="%d" fill="url(#gold)" stroke="#a7610d" stroke-width="2"/>' % [w-6,h-12,r]
+	svg += '<rect x="8" y="8" width="%d" height="%d" rx="%d" fill="none" stroke="#fff7c8" stroke-width="2"/>' % [w-16,h-22,r-5]
+	svg += '<rect x="13" y="13" width="%d" height="%d" rx="%d" fill="url(#face)" stroke="#ffe6a0" stroke-width="2"/>' % [w-26,h-32,r-10]
+	svg += '<path d="M%d 24H%d" stroke="#ffffff" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"/>' % [r,w-r]
+	svg += '</svg>'
 	var img := Image.new()
 	img.load_svg_from_string(svg)
 	var style := StyleBoxTexture.new()
 	style.texture = ImageTexture.create_from_image(img)
-	style.texture_margin_left = 76
-	style.texture_margin_right = 76
-	style.texture_margin_top = 44
-	style.texture_margin_bottom = 44
+	# Zero slice margins: a compact control must never draw oversized corner pieces.
+	style.texture_margin_left = 0
+	style.texture_margin_right = 0
+	style.texture_margin_top = 0
+	style.texture_margin_bottom = 0
 	style.content_margin_left = 22
 	style.content_margin_right = 22
 	style.content_margin_top = 12
