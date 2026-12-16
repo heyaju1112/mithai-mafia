@@ -151,6 +151,9 @@ func _ready() -> void:
 	if settings.load("res://backend/firebase.cfg") == OK:
 		auth.api_key = str(settings.get_value("firebase", "api_key", ""))
 	rewards.load_state()
+	# Preview QA grant: match the immutable guest ID, not the editable display name.
+	if player.guest_id.begins_with("a0d6f06db2"):
+		rewards.grant_qa_boosters()
 	var save := ConfigFile.new()
 	if save.load("user://progress.cfg") == OK:
 		highest = clampi(int(save.get_value("progress", "highest", 1)), 1, 20)

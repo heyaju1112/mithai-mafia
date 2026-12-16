@@ -16,6 +16,7 @@ var extra_moves := 0
 var rocket := 0
 var drone := 0
 var rainbow := 0
+var qa_boosters_granted := false
 const PRICES := {"hammer":100,"drone":250,"rocket":350,"shuffle":150}
 
 func now() -> int:
@@ -34,6 +35,7 @@ func load_state() -> void:
 		rocket = maxi(0,int(cfg.get_value("reward","rocket",0)))
 		rainbow = maxi(0,int(cfg.get_value("reward","rainbow",0)))
 		drone = maxi(0,int(cfg.get_value("reward","drone",0)))
+		qa_boosters_granted = bool(cfg.get_value("reward","qa_boosters_granted",false))
 		# Convert retired boosters once, preserving the value of existing purchases.
 		coins += extra_moves * 250 + rainbow * 350
 		extra_moves = 0
@@ -43,7 +45,7 @@ func load_state() -> void:
 
 func save_state() -> void:
 	var cfg := ConfigFile.new()
-	for key in ["lives", "coins", "next_life", "next_spin", "hammer", "shuffle", "extra_moves", "rocket", "rainbow", "drone"]:
+	for key in ["lives", "coins", "next_life", "next_spin", "hammer", "shuffle", "extra_moves", "rocket", "rainbow", "drone", "qa_boosters_granted"]:
 		cfg.set_value("reward", key, get(key))
 	var err := cfg.save(SAVE_PATH)
 	if err != OK:
@@ -122,3 +124,12 @@ func use_booster(kind: String) -> bool:
 	set(kind,int(get(kind))-1)
 	save_state()
 	return true
+
+# One-time preview allocation, preserving any existing stock and coins.
+func grant_qa_boosters() -> void:
+	if qa_boosters_granted:
+		return
+	for kind in ["hammer","drone","rocket","shuffle"]:
+		set(kind,int(get(kind))+10)
+	qa_boosters_granted = true
+	save_state()
