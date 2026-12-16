@@ -111,6 +111,14 @@ var mission_count: Label
 var game_moves: Label
 var score_timeline: Control
 var timeline_score := 0.0
+var level_ratings: Dictionary = {}
+var level_best_scores: Dictionary = {}
+var announced_stars := 0
+var star_pulse_at: Array[float] = [-100.0,-100.0,-100.0]
+var result_stars: Control
+var result_star_count := 0
+var result_started := 0.0
+var star_textures: Dictionary = {}
 var timeline_tween: Tween
 var profile_from_game := false
 var hint: Label
@@ -126,6 +134,8 @@ func _ready() -> void:
 	if save.load("user://progress.cfg") == OK:
 		highest = clampi(int(save.get_value("progress", "highest", 1)), 1, 20)
 	completed_through = clampi(int(save.get_value("progress", "completed_through", highest - 1)), 0, 20)
+	level_ratings = save.get_value("progress","ratings",{})
+	level_best_scores = save.get_value("progress","best_scores",{})
 	level = highest
 	load_premium_art()
 	build_icons()
@@ -404,7 +414,11 @@ func resolve_hits(hit: Array[int], preferred: int = -1, create_power: bool = fal
 		spawn_sparks(victory_tiles)
 		completed_through = maxi(completed_through, level)
 		highest = maxi(highest, mini(20, level + 1))
+		level_ratings[level] = maxi(int(level_ratings.get(level,0)),stars_for_score(score))
+		level_best_scores[level] = maxi(int(level_best_scores.get(level,0)),score)
 		var save := ConfigFile.new()
+		save.set_value("progress","ratings",level_ratings)
+		save.set_value("progress","best_scores",level_best_scores)
 		save.set_value("progress", "highest", highest)
 		save.set_value("progress", "completed_through", completed_through)
 		save.save("user://progress.cfg")
@@ -437,6 +451,8 @@ func load_level() -> void:
 	hammer_armed = false
 	selected = -1
 	score = 0
+	announced_stars = 0
+	star_pulse_at = [-100.0,-100.0,-100.0]
 	combo = 0
 	busy = false
 	ended = false
@@ -633,10 +649,13 @@ func refresh_map_page() -> void:
 		var n := map_page*9+i+1
 		var b := map_buttons[i]
 		b.disabled = n > highest or n > 20
-		b.text = "—" if n > 20 else ("%d\n★★★" % n if n <= completed_through else ("%d\nPLAY" % n if n <= highest else "%d\nLOCKED" % n))
+		var earned: int = level_ratings.get(n,0)
+		b.text = "—" if n > 20 else ("%d\n%s" % [n,"★".repeat(earned)+"☆".repeat(3-earned)] if n <= completed_through else ("%d\nPLAY" % n if n <= highest else "%d\nLOCKED" % n))
+		if n <= completed_through and not level_ratings.has(n):
+			b.text = "%d\nREPLAY" % n
 		b.add_theme_font_size_override("font_size",32 if b.disabled else 38)
 		b.add_theme_color_override("font_disabled_color",Color("#ebc1d6"))
-		b.tooltip_text = "Level %d" % n if n <= 20 else "More levels coming later"
+		b.tooltip_text = ("Level %d • Best score %d • %d/3 stars" % [n,int(level_best_scores.get(n,0)),earned]) if n <= 20 else "More levels coming later"
 
 func show_map() -> void:
 	if busy:
@@ -1288,6 +1307,11 @@ func build_celebration() -> void:
 	var art := art_rect(premium["victory"])
 	victory_card.add_child(art)
 	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	result_stars = Control.new()
+	victory_card.add_child(result_stars)
+	place_fraction(result_stars,Rect2(0.13,0.19,0.74,0.22))
+	result_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	result_stars.draw.connect(draw_result_stars)
 	celebration_title = make_label("",44)
 	celebration_title.add_theme_color_override("font_color",Color("#ae155f"))
 	celebration_title.add_theme_constant_override("outline_size",0)
@@ -1350,6 +1374,9 @@ func show_celebration(won: bool) -> void:
 	reset_move_hint()
 	victory_card.visible = won
 	failure_card.visible = not won
+	result_star_count = stars_for_score(score) if won else 0
+	result_started = world_time
+	result_stars.queue_redraw()
 	celebration_title.text = "Level %d complete" % level
 	celebration_score.text = str(score)
 	celebration_next.text = "NEXT LEVEL  ›" if level < 20 else "LEVEL MAP"
@@ -1380,6 +1407,10 @@ func _process(delta: float) -> void:
 	if is_instance_valid(sparkle_canvas):
 		sparkle_canvas.queue_redraw()
 	update_move_hint()
+	if is_instance_valid(score_timeline) and score_timeline.is_visible_in_tree():
+		score_timeline.queue_redraw()
+	if is_instance_valid(result_stars) and result_stars.is_visible_in_tree():
+		result_stars.queue_redraw()
 	if is_instance_valid(fx) and is_instance_valid(game_panel) and game_panel.is_visible_in_tree():
 		fx.queue_redraw()
 
@@ -2297,6 +2328,12 @@ func refresh_mission() -> void:
 
 func update_timeline_value(value: float) -> void:
 	timeline_score = value
+	var count := stars_for_score(int(value))
+	if count > announced_stars:
+		for i in range(announced_stars,count):
+			star_pulse_at[i] = world_time
+		announced_stars = count
+		play_sound("power")
 	score_timeline.queue_redraw()
 
 func draw_score_timeline() -> void:
@@ -2317,8 +2354,7 @@ func draw_score_timeline() -> void:
 	var start := 44.0
 	var span := maxf(1.0,w-100.0)
 	c.draw_style_box(track,Rect2(start,39,span,24))
-	var first_goal := target if objective_mode == 0 else maxi(1000,roundi(float(target)/500.0)*500)
-	var goals: Array[int] = [first_goal,first_goal*2,first_goal*3]
+	var goals := star_goals()
 	var fill_width := span*clampf(timeline_score/float(goals[2]),0.0,1.0)
 	if fill_width > 1.0:
 		var fill := StyleBoxFlat.new()
@@ -2329,16 +2365,17 @@ func draw_score_timeline() -> void:
 	for i in range(3):
 		var x := start+span*float(i+1)/3.0
 		var reached := timeline_score >= goals[i]
-		var star := PackedVector2Array()
-		for k in range(10):
-			star.append(Vector2(x,30)+Vector2.from_angle(-PI/2.0+float(k)*TAU/10.0)*(19.0 if k%2 == 0 else 9.0))
-		c.draw_colored_polygon(star,Color("#ffcf2c") if reached else Color("#bfb9d8"))
-		for k in range(0,10,2):
-			var facet := PackedVector2Array([Vector2(x,30),star[(k+9)%10],star[k],star[(k+1)%10]])
-			c.draw_colored_polygon(facet,Color("#fff19a") if reached and k%4 == 0 else (Color("#d68b10") if reached else Color("#eae6fa")))
-		var outline := star.duplicate()
-		outline.append(star[0])
-		c.draw_polyline(outline,Color("#fff2af"),2.5,true)
+		var age := world_time-star_pulse_at[i]
+		var pulse := 1.0+0.38*sin(clampf(age/0.65,0.0,1.0)*PI)
+		var radius := 23.0*pulse
+		if reached:
+			c.draw_circle(Vector2(x,29),radius*1.35,Color(1.0,0.75,0.15,0.13+0.08*sin(world_time*3.0)))
+		c.draw_texture_rect(rating_star(reached),Rect2(Vector2(x,29)-Vector2.ONE*radius,Vector2.ONE*radius*2.0),false)
+		if age >= 0.0 and age < 0.7:
+			for ray in range(8):
+				var direction := Vector2.from_angle(float(ray)*TAU/8.0)
+				var pos := Vector2(x,29)+direction*(radius+age*42.0)
+				c.draw_circle(pos,3.5*(1.0-age/0.7),Color(1.0,0.93,0.55,1.0-age/0.7))
 		c.draw_string(font,Vector2(x-43,87),str(goals[i]),HORIZONTAL_ALIGNMENT_CENTER,86,23,Color("#fff3c5"))
 
 func compact_hud_style(panel: PanelContainer, kind: String) -> void:
@@ -2387,3 +2424,46 @@ func royal_hud_skin(kind: String) -> StyleBoxTexture:
 	style.content_margin_bottom = 16
 	glossy_styles[key] = style
 	return style
+
+func star_goals() -> Array[int]:
+	var first := target if objective_mode == 0 else maxi(1000,roundi(float(target)/500.0)*500)
+	return [first,first*2,first*3]
+
+func stars_for_score(value: int) -> int:
+	var count := 0
+	for threshold in star_goals():
+		if value >= threshold:
+			count += 1
+	return count
+
+func rating_star(earned: bool) -> Texture2D:
+	var key := "gold" if earned else "silver"
+	if star_textures.has(key):
+		return star_textures[key]
+	var colors: Array[String] = ["#fffbc1","#ffd83a","#f7a900","#a85504"] if earned else ["#f5f1ff","#c7bbdf","#85749e","#544169"]
+	var svg: String = '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="'+colors[0]+'"/><stop offset=".38" stop-color="'+colors[1]+'"/><stop offset=".72" stop-color="'+colors[2]+'"/><stop offset="1" stop-color="'+colors[3]+'"/></linearGradient></defs><path d="M80 7Q85 6 89 17L104 49L141 54Q155 56 145 67L118 94L124 132Q126 145 114 139L80 121L46 139Q34 145 36 132L42 94L15 67Q5 56 19 54L56 49L71 17Q75 6 80 7Z" fill="url(#g)" stroke="'+colors[3]+'" stroke-width="7"/><path d="M80 19L100 57L139 63L110 92L116 130L80 111L44 130L50 92L21 63L60 57Z" fill="none" stroke="'+colors[0]+'" stroke-width="4"/><path d="M80 20L80 80L24 63L60 57ZM80 80L116 130L80 111Z" fill="white" opacity=".22"/><path d="M80 20L80 80L138 63L100 57Z" fill="'+colors[0]+'" opacity=".6"/><ellipse cx="61" cy="43" rx="7" ry="13" transform="rotate(28 61 43)" fill="white" opacity=".7"/></svg>'
+	var img := Image.new()
+	img.load_svg_from_string(svg)
+	var tex := ImageTexture.create_from_image(img)
+	star_textures[key] = tex
+	return tex
+
+func draw_result_stars() -> void:
+	var c := result_stars
+	var elapsed := world_time-result_started
+	var backdrop := StyleBoxFlat.new()
+	backdrop.bg_color = Color("#67115c")
+	backdrop.border_color = Color("#ffd668")
+	backdrop.set_border_width_all(5)
+	backdrop.set_corner_radius_all(32)
+	c.draw_style_box(backdrop,Rect2(Vector2.ZERO,c.size))
+	var radius := minf(c.size.x/7.3,c.size.y*0.42)
+	for i in range(3):
+		var age := elapsed-0.35-float(i)*0.30
+		var lit := i < result_star_count and age >= 0.0
+		var scale_factor := 1.0+0.28*sin(clampf(age/0.5,0.0,1.0)*PI) if lit else 0.85
+		var center := Vector2(c.size.x*float(i+1)/4.0,c.size.y*0.5)
+		if lit:
+			c.draw_circle(center,radius*1.1,Color(1.0,0.74,0.16,0.17))
+		var r := radius*scale_factor
+		c.draw_texture_rect(rating_star(lit),Rect2(center-Vector2.ONE*r,Vector2.ONE*r*2.0),false)
