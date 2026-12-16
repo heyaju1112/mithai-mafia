@@ -2,6 +2,10 @@ extends Control
 
 const Board = preload("res://scripts/board.gd")
 const PREMIUM_ATLAS = preload("res://assets/premium/atlas.webp")
+const HUD_ATLAS = preload("res://assets/premium/hud.webp")
+const HUD_REGIONS = {"life":Rect2(0,0,291,123),"logo":Rect2(300,0,361,203),"music":Rect2(840,0,97,97),"gear":Rect2(940,0,99,99),"profile":Rect2(670,0,162,158),"level":Rect2(0,210,431,66),"mission":Rect2(0,282,837,202),"score":Rect2(0,492,245,114),"gold_star":Rect2(254,492,72,69),"silver_star":Rect2(334,492,70,68),"track":Rect2(416,492,562,52),"mango":Rect2(846,282,164,160)}
+var hud_textures: Dictionary = {}
+var mute_slash: Label
 var premium: Dictionary = {}
 var glossy_styles: Dictionary = {}
 var completed_through := 0
@@ -161,7 +165,7 @@ func _ready() -> void:
 	var center := CenterContainer.new()
 	margin.add_child(center)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12)
+	column.add_theme_constant_override("separation", 8)
 	center.add_child(column)
 	build_game_header(column)
 	var board_frame := PanelContainer.new()
@@ -181,7 +185,7 @@ func _ready() -> void:
 	board_frame.add_child(grid)
 	for i in range(Board.SIZE * Board.SIZE):
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(125, 125)
+		button.custom_minimum_size = Vector2(121, 121)
 		button.expand_icon = true
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.add_theme_font_size_override("font_size", 30)
@@ -202,13 +206,13 @@ func _ready() -> void:
 		b.text = kind
 		b.icon = booster_icons[kind]
 		b.expand_icon = true
-		b.add_theme_constant_override("icon_max_width", 104)
+		b.add_theme_constant_override("icon_max_width", 78)
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		decorate_button(b)
 		b.add_theme_font_size_override("font_size", 28)
-		b.custom_minimum_size.y = 164
+		b.custom_minimum_size.y = 125
 		boosters.add_child(b)
 		if kind == "Hammer":
 			hammer_button = b
@@ -262,7 +266,7 @@ func make_label(value: String, font_size: int) -> Label:
 	return label
 
 func refresh() -> void:
-	level_label.text = "Sweet Adventure  |  Level %d" % level
+	level_label.text = "Level %d" % level
 	status.text = str(score)
 	game_moves.text = str(moves)
 	game_moves.add_theme_color_override("font_color",Color("#ffb1ad") if moves <= 5 else Color("#fff4c6"))
@@ -1692,7 +1696,7 @@ func toggle_sound() -> void:
 	if is_instance_valid(settings_sound):
 		settings_sound.text = value
 	if is_instance_valid(game_mute):
-		game_mute.icon = hud_symbol("music" if sound_enabled else "mute")
+		mute_slash.visible = not sound_enabled
 		game_mute.tooltip_text = "Mute music and effects" if sound_enabled else "Enable music and effects"
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio","enabled",sound_enabled)
@@ -2202,115 +2206,68 @@ func hud_button(kind: String, action: Callable) -> Button:
 	return b
 
 func build_game_header(column: VBoxContainer) -> void:
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation",8)
-	column.add_child(top)
-	top.add_child(hud_button("home",show_map))
-	var life := hud_panel(top,"pink",Vector2(248,104))
-	life.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	compact_hud_style(life,"pink")
-	var life_row := HBoxContainer.new()
-	life_row.add_theme_constant_override("separation",8)
-	life.add_child(life_row)
-	life_row.add_child(hud_icon(hud_symbol("heart"),Vector2(60,60)))
-	var life_text := VBoxContainer.new()
-	life_text.add_theme_constant_override("separation",0)
-	life_row.add_child(life_text)
-	game_lives = hud_label("3/3",35)
-	life_text.add_child(game_lives)
-	game_life_clock = hud_label("Full lives",23,Color("#ffe18a"))
-	life_text.add_child(game_life_clock)
-	var brand := art_rect(premium["logo"])
-	brand.custom_minimum_size = Vector2(310,138)
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	brand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	top.add_child(brand)
-	var profile := hud_panel(top,"purple",Vector2(220,104))
-	compact_hud_style(profile,"purple")
-	var profile_row := HBoxContainer.new()
-	profile_row.add_theme_constant_override("separation",6)
-	profile.add_child(profile_row)
-	game_avatar = hud_icon(candy_icons[player.avatar],Vector2(60,60))
-	profile_row.add_child(game_avatar)
-	game_username = hud_label(player.username,25)
-	game_username.custom_minimum_size.x = 95
+	# Fixed design space sized for portrait. Every decorative component is
+	# cropped from the approved raster artwork, not a stretched StyleBox.
+	var header := Control.new()
+	header.name = "PremiumGameplayHUD"
+	header.custom_minimum_size = Vector2(1048,506)
+	column.add_child(header)
+	hud_picture(header,"life",Rect2(0,12,287,120))
+	game_lives = hud_value(header,"3/3",42,Rect2(104,31,166,43))
+	game_life_clock = hud_value(header,"Full lives",23,Rect2(104,77,166,29))
+	hud_picture(header,"logo",Rect2(289,0,355,199))
+	hud_picture(header,"profile",Rect2(652,0,158,154))
+	game_avatar = hud_icon(candy_icons[player.avatar],Vector2.ZERO)
+	header.add_child(game_avatar)
+	game_avatar.position = Vector2(690,30)
+	game_avatar.size = Vector2(80,80)
+	game_username = hud_value(header,player.username,23,Rect2(665,119,132,31))
 	game_username.clip_text = true
 	game_username.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	game_username.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	profile_row.add_child(game_username)
-	game_mute = hud_button("music" if sound_enabled else "mute",toggle_sound)
-	game_mute.tooltip_text = "Toggle sound"
-	
-	var settings := hud_button("gear",show_game_settings)
-	settings.tooltip_text = "Settings"
-	
-	var second := HBoxContainer.new()
-	second.add_theme_constant_override("separation",12)
-	column.add_child(second)
-	second.add_child(game_mute)
-	second.add_child(settings)
-	var banner := hud_panel(second,"ribbon",Vector2(0,86))
-	compact_hud_style(banner,"ribbon")
-	banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	level_label = hud_label("",32)
-	banner.add_child(level_label)
-	var coins := hud_panel(second,"purple",Vector2(212,86))
-	compact_hud_style(coins,"purple")
-	var coins_row := HBoxContainer.new()
-	coins.add_child(coins_row)
-	coins_row.add_child(hud_icon(hud_symbol("coin"),Vector2(48,48)))
-	game_coins = hud_label("0",32)
-	coins_row.add_child(game_coins)
-	var mission := PanelContainer.new()
-	mission.add_theme_stylebox_override("panel",royal_hud_skin("cream"))
-	column.add_child(mission)
-	var mission_row := HBoxContainer.new()
-	mission_row.add_theme_constant_override("separation",18)
-	mission.add_child(mission_row)
-	mission_art = hud_icon(ingredient_icon,Vector2(114,100))
-	mission_row.add_child(mission_art)
-	var text_col := VBoxContainer.new()
-	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text_col.add_theme_constant_override("separation",1)
-	mission_row.add_child(text_col)
-	text_col.add_child(hud_label("MISSION",27,Color("#a52a71")))
-	objective_label = hud_label("",32,Color("#581348"))
-	text_col.add_child(objective_label)
-	mission_count = hud_label("",35,Color("#8c1667"))
-	text_col.add_child(mission_count)
-	var moves_panel := hud_panel(mission_row,"purple",Vector2(180,100))
-	var moves_col := VBoxContainer.new()
-	moves_col.add_theme_constant_override("separation",0)
-	moves_panel.add_child(moves_col)
-	moves_col.add_child(hud_label("MOVES",23))
-	game_moves = hud_label("25",47,Color("#ffe36b"))
-	moves_col.add_child(game_moves)
-	var score_row := HBoxContainer.new()
-	score_row.add_theme_constant_override("separation",8)
-	column.add_child(score_row)
-	var badge := hud_panel(score_row,"purple",Vector2(210,112))
-	var badge_col := VBoxContainer.new()
-	badge.add_child(badge_col)
-	var score_heading := HBoxContainer.new()
-	score_heading.alignment = BoxContainer.ALIGNMENT_CENTER
-	badge_col.add_child(score_heading)
-	score_heading.add_child(hud_icon(hud_symbol("star"),Vector2(34,34)))
-	score_heading.add_child(hud_label("Score",26))
-	status = hud_label("0",43,Color("#ffe36b"))
-	badge_col.add_child(status)
+	var profile_hit := Button.new()
+	profile_hit.flat = true
+	profile_hit.focus_mode = Control.FOCUS_NONE
+	header.add_child(profile_hit)
+	profile_hit.position = Vector2(652,0)
+	profile_hit.size = Vector2(158,154)
+	profile_hit.tooltip_text = "Edit profile"
+	profile_hit.pressed.connect(show_profile)
+	game_mute = hud_art_button(header,"music",Rect2(823,15,100,100),toggle_sound)
+	mute_slash = hud_value(header,"╱",72,Rect2(823,15,100,100),Color("#ff354f"))
+	mute_slash.visible = not sound_enabled
+	hud_art_button(header,"gear",Rect2(936,15,100,100),show_game_settings)
+	hud_picture(header,"level",Rect2(314,175,420,64))
+	level_label = hud_value(header,"Level 1",38,Rect2(411,182,226,45))
+	var coin := hud_icon(hud_symbol("coin"),Vector2.ZERO)
+	header.add_child(coin)
+	coin.position = Vector2(32,150)
+	coin.size = Vector2(52,52)
+	game_coins = hud_value(header,"0",32,Rect2(86,152,173,47))
+	hud_picture(header,"mission",Rect2(0,239,1048,194))
+	mission_art = hud_icon(hud_texture("mango"),Vector2.ZERO)
+	header.add_child(mission_art)
+	mission_art.position = Vector2(30,276)
+	mission_art.size = Vector2(175,136)
+	objective_label = hud_value(header,"",33,Rect2(213,306,558,44),Color("#661453"))
+	mission_count = hud_value(header,"",30,Rect2(213,357,558,43),Color("#8a195f"))
+	game_moves = hud_value(header,"25",66,Rect2(794,313,205,92),Color("#fff5c8"))
+	hud_picture(header,"score",Rect2(0,437,238,111))
+	status = hud_value(header,"0",42,Rect2(19,484,200,52),Color("#fff2bd"))
 	score_timeline = Control.new()
-	score_timeline.custom_minimum_size = Vector2(0,108)
-	score_timeline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	score_timeline.name = "LiveScoreTimeline"
 	score_timeline.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	score_row.add_child(score_timeline)
+	header.add_child(score_timeline)
+	score_timeline.position = Vector2(250,433)
+	score_timeline.size = Vector2(790,114)
 	score_timeline.draw.connect(draw_score_timeline)
 	score_timeline.resized.connect(score_timeline.queue_redraw)
+	header.custom_minimum_size.y = 555
 
 func refresh_mission() -> void:
 	var remaining := maxi(0,objective_total()-objective_progress())
 	match objective_mode:
 		4:
-			mission_art.texture = ingredient_icon
+			mission_art.texture = hud_texture("mango")
 			objective_label.text = "Deliver golden mangoes"
 		1:
 			mission_art.texture = candy_icons[active_palette[collect_type]]
@@ -2322,7 +2279,7 @@ func refresh_mission() -> void:
 			mission_art.texture = hud_symbol("chocolate")
 			objective_label.text = "Clear chocolate"
 		_:
-			mission_art.texture = hud_symbol("star")
+			mission_art.texture = rating_star(true)
 			objective_label.text = "Reach the target score"
 	mission_count.text = "Complete!" if remaining == 0 else ("%d left  •  %d/%d" % [remaining,objective_progress(),objective_total()])
 
@@ -2340,43 +2297,32 @@ func draw_score_timeline() -> void:
 	var c := score_timeline
 	var w := c.size.x
 	var font := ThemeDB.fallback_font
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color("#78136d")
-	panel.border_color = Color("#ffd35a")
-	panel.set_border_width_all(4)
-	panel.set_corner_radius_all(34)
-	c.draw_style_box(royal_hud_skin("purple"),Rect2(0,3,w,102))
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color("#3d0b59")
-	track.border_color = Color("#e18bed")
-	track.set_border_width_all(2)
-	track.set_corner_radius_all(15)
-	var start := 44.0
-	var span := maxf(1.0,w-100.0)
-	c.draw_style_box(track,Rect2(start,39,span,24))
 	var goals := star_goals()
+	c.draw_texture_rect(hud_texture("track"),Rect2(8,38,w-22,48),false)
+	var start := 32.0
+	var span := w-84.0
 	var fill_width := span*clampf(timeline_score/float(goals[2]),0.0,1.0)
 	if fill_width > 1.0:
 		var fill := StyleBoxFlat.new()
-		fill.bg_color = Color("#ffd32e")
+		fill.bg_color = Color("#ffce15")
 		fill.set_corner_radius_all(12)
-		c.draw_style_box(fill,Rect2(start,40,fill_width,22))
-		c.draw_line(Vector2(start+6,44),Vector2(start+maxf(6.0,fill_width-5.0),44),Color("#fff7a8"),3.0,true)
+		c.draw_style_box(fill,Rect2(start,51,fill_width,22))
+		c.draw_line(Vector2(start+3,54),Vector2(start+maxf(3.0,fill_width-3.0),54),Color("#fff8b1"),5.0,true)
 	for i in range(3):
 		var x := start+span*float(i+1)/3.0
 		var reached := timeline_score >= goals[i]
 		var age := world_time-star_pulse_at[i]
-		var pulse := 1.0+0.38*sin(clampf(age/0.65,0.0,1.0)*PI)
-		var radius := 23.0*pulse
+		var pulse := 1.0+0.52*sin(clampf(age/0.9,0.0,1.0)*PI)
+		var radius := 33.0*pulse
 		if reached:
-			c.draw_circle(Vector2(x,29),radius*1.35,Color(1.0,0.75,0.15,0.13+0.08*sin(world_time*3.0)))
-		c.draw_texture_rect(rating_star(reached),Rect2(Vector2(x,29)-Vector2.ONE*radius,Vector2.ONE*radius*2.0),false)
-		if age >= 0.0 and age < 0.7:
-			for ray in range(8):
-				var direction := Vector2.from_angle(float(ray)*TAU/8.0)
-				var pos := Vector2(x,29)+direction*(radius+age*42.0)
-				c.draw_circle(pos,3.5*(1.0-age/0.7),Color(1.0,0.93,0.55,1.0-age/0.7))
-		c.draw_string(font,Vector2(x-43,87),str(goals[i]),HORIZONTAL_ALIGNMENT_CENTER,86,23,Color("#fff3c5"))
+			c.draw_circle(Vector2(x,34),radius*1.1,Color(1.0,0.75,0.15,0.12))
+		c.draw_texture_rect(rating_star(reached),Rect2(Vector2(x,34)-Vector2.ONE*radius,Vector2.ONE*radius*2.0),false)
+		if age >= 0.0 and age < 0.95:
+			for ray in range(12):
+				var direction := Vector2.from_angle(float(ray)*TAU/12.0)
+				var pos := Vector2(x,34)+direction*(radius+age*56.0)
+				c.draw_line(pos-direction*5.0,pos+direction*5.0,Color(1.0,0.95,0.6,1.0-age/0.95),3.0,true)
+		c.draw_string(font,Vector2(x-55,109),str(goals[i]),HORIZONTAL_ALIGNMENT_CENTER,110,26,Color("#fff3c5"))
 
 func compact_hud_style(panel: PanelContainer, kind: String) -> void:
 	var style := royal_hud_skin(kind).duplicate() as StyleBoxTexture
@@ -2437,16 +2383,7 @@ func stars_for_score(value: int) -> int:
 	return count
 
 func rating_star(earned: bool) -> Texture2D:
-	var key := "gold" if earned else "silver"
-	if star_textures.has(key):
-		return star_textures[key]
-	var colors: Array[String] = ["#fffbc1","#ffd83a","#f7a900","#a85504"] if earned else ["#f5f1ff","#c7bbdf","#85749e","#544169"]
-	var svg: String = '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="'+colors[0]+'"/><stop offset=".38" stop-color="'+colors[1]+'"/><stop offset=".72" stop-color="'+colors[2]+'"/><stop offset="1" stop-color="'+colors[3]+'"/></linearGradient></defs><path d="M80 7Q85 6 89 17L104 49L141 54Q155 56 145 67L118 94L124 132Q126 145 114 139L80 121L46 139Q34 145 36 132L42 94L15 67Q5 56 19 54L56 49L71 17Q75 6 80 7Z" fill="url(#g)" stroke="'+colors[3]+'" stroke-width="7"/><path d="M80 19L100 57L139 63L110 92L116 130L80 111L44 130L50 92L21 63L60 57Z" fill="none" stroke="'+colors[0]+'" stroke-width="4"/><path d="M80 20L80 80L24 63L60 57ZM80 80L116 130L80 111Z" fill="white" opacity=".22"/><path d="M80 20L80 80L138 63L100 57Z" fill="'+colors[0]+'" opacity=".6"/><ellipse cx="61" cy="43" rx="7" ry="13" transform="rotate(28 61 43)" fill="white" opacity=".7"/></svg>'
-	var img := Image.new()
-	img.load_svg_from_string(svg)
-	var tex := ImageTexture.create_from_image(img)
-	star_textures[key] = tex
-	return tex
+	return hud_texture("gold_star" if earned else "silver_star")
 
 func draw_result_stars() -> void:
 	var c := result_stars
@@ -2467,3 +2404,44 @@ func draw_result_stars() -> void:
 			c.draw_circle(center,radius*1.1,Color(1.0,0.74,0.16,0.17))
 		var r := radius*scale_factor
 		c.draw_texture_rect(rating_star(lit),Rect2(center-Vector2.ONE*r,Vector2.ONE*r*2.0),false)
+
+func hud_texture(key: String) -> Texture2D:
+	if not hud_textures.has(key):
+		var tex := AtlasTexture.new()
+		tex.atlas = HUD_ATLAS
+		tex.region = HUD_REGIONS[key]
+		tex.filter_clip = true
+		hud_textures[key] = tex
+	return hud_textures[key]
+
+func hud_picture(parent: Control, key: String, bounds: Rect2) -> TextureRect:
+	var art := art_rect(hud_texture(key))
+	parent.add_child(art)
+	art.position = bounds.position
+	art.size = bounds.size
+	return art
+
+func hud_value(parent: Control, value: String, font_size: int, bounds: Rect2, color: Color = Color("#fff7d5")) -> Label:
+	var label := hud_label(value,font_size,color)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.clip_text = true
+	parent.add_child(label)
+	label.position = bounds.position
+	label.size = bounds.size
+	return label
+
+func hud_art_button(parent: Control, key: String, bounds: Rect2, action: Callable) -> Button:
+	var b := Button.new()
+	b.flat = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.icon = hud_texture(key)
+	b.expand_icon = true
+	b.add_theme_constant_override("icon_max_width",98)
+	for state in ["normal","hover","pressed","disabled","focus"]:
+		b.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	parent.add_child(b)
+	b.position = bounds.position
+	b.size = bounds.size
+	b.pressed.connect(action)
+	return b
