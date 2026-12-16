@@ -1830,31 +1830,38 @@ func draw_sweet_glints() -> void:
 func power_center(i: int) -> Vector2:
 	return buttons[i].global_position + buttons[i].size/2.0 - fx.global_position
 
-func electric_arc(origin: Vector2, destination: Vector2, tint: Color, duration: float = 0.32) -> void:
+func electric_arc(origin: Vector2, destination: Vector2, tint: Color, duration: float = 0.72) -> void:
 	var bolt := Node2D.new()
 	fx.add_child(bolt)
-	var glow := Line2D.new()
-	glow.width = 19.0
-	glow.default_color = Color(tint.r,tint.g,tint.b,0.27)
-	glow.antialiased = true
-	bolt.add_child(glow)
-	var core := Line2D.new()
-	core.width = 5.0
-	core.default_color = Color("#fffdf1")
-	core.antialiased = true
-	bolt.add_child(core)
-	var axis := destination-origin
+	var layers: Array[Line2D] = []
+	for k in range(3):
+		var line := Line2D.new()
+		line.width = [26.0,12.0,4.0][k]
+		line.default_color = [Color(tint.r,tint.g,tint.b,0.17),Color(tint.r,tint.g,tint.b,0.72),Color("#fffdf1")][k]
+		line.antialiased = true
+		line.joint_mode = Line2D.LINE_JOINT_ROUND
+		bolt.add_child(line)
+		layers.append(line)
+	var tw := create_tween()
+	tw.tween_method(func(progress: float): draw_travelling_bolt(layers,origin,destination,progress),0.0,1.0,duration*0.48)
+	tw.tween_method(func(progress: float): draw_travelling_bolt(layers,origin,destination,1.0),0.0,1.0,duration*0.22)
+	tw.tween_property(bolt,"modulate:a",0.0,duration*0.30)
+	tw.tween_callback(bolt.queue_free)
+
+func draw_travelling_bolt(layers: Array[Line2D], origin: Vector2, destination: Vector2, progress: float) -> void:
+	var axis := (destination-origin)*progress
 	var normal := axis.normalized().orthogonal()
 	var points := PackedVector2Array()
 	points.append(origin)
-	for k in range(1,8):
-		points.append(origin+axis*float(k)/8.0+normal*randf_range(-20.0,20.0))
-	points.append(destination)
-	core.points = points
-	glow.points = points
-	var tw := create_tween()
-	tw.tween_property(bolt,"modulate:a",0.0,duration).set_trans(Tween.TRANS_SINE)
-	tw.tween_callback(bolt.queue_free)
+	for k in range(1,12):
+		var portion := float(k)/12.0
+		var amplitude := minf(24.0,axis.length()*0.055)*sin(PI*portion)
+		var wobble := sin(float(k)*7.3+world_time*35.0)*amplitude
+		points.append(origin+axis*portion+normal*wobble)
+	points.append(origin+axis)
+	for line in layers:
+		if is_instance_valid(line):
+			line.points = points
 
 func power_ring(center: Vector2, radius: float, tint: Color, duration: float) -> void:
 	var ring := Line2D.new()
@@ -1880,50 +1887,75 @@ func reveal_power_targets(indices: Array[int], revealed: Dictionary) -> void:
 		revealed[i] = true
 		fresh.append(i)
 		clearing.append(i)
-		# Fade only the icon, not the tile or blocker.
+		var sprite := candy_sprite(i)
+		sprite.pivot_offset = sprite.size/2.0
 		buttons[i].icon = null
+		var tw := create_tween()
+		tw.tween_property(sprite,"scale",Vector2(1.17,1.17),0.095).set_trans(Tween.TRANS_QUAD)
+		tw.parallel().tween_property(sprite,"modulate",Color(1.6,1.5,1.25,1.0),0.095)
+		tw.tween_property(sprite,"scale",Vector2(0.12,0.12),0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(sprite,"modulate:a",0.0,0.24)
+		tw.tween_callback(sprite.queue_free)
 	if not fresh.is_empty():
 		spawn_sparks(fresh)
+		for i in fresh:
+			if fresh.size() <= 10:
+				power_ring(power_center(i),buttons[i].size.x*0.52,Color("#fff1a0"),0.32)
 
 func animate_power_execution(hit: Array[int], direct_hit: Array[int], sources: Dictionary) -> void:
 	var revealed: Dictionary = {}
 	var rainbows: Array[int] = []
 	var other_sources: Array[int] = []
+	var charge_sprites: Array[TextureRect] = []
 	for key in sources:
 		var i: int = key
 		if int(sources[i]) == Board.RAINBOW:
 			rainbows.append(i)
 		else:
 			other_sources.append(i)
-	# Charge while every target is still visibly on the board.
+	# Hold the board in place while the source swells and charges.
+	hint.text = "Charging power..."
+	play_sound("power")
 	for key in sources:
 		var i: int = key
-		power_ring(power_center(i),buttons[i].size.x*0.66,Color("#ffe870"),0.35)
-		buttons[i].modulate = Color(1.35,1.25,1.15,1.0)
-	await get_tree().create_timer(0.28).timeout
+		power_ring(power_center(i),buttons[i].size.x*0.82,Color("#ffe870"),0.62)
+		var sprite := candy_sprite(i)
+		sprite.pivot_offset = sprite.size/2.0
+		buttons[i].icon = null
+		charge_sprites.append(sprite)
+		var tw := create_tween()
+		tw.tween_property(sprite,"scale",Vector2(1.18,1.18),0.25).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(sprite,"modulate",Color(1.4,1.3,1.2,1.0),0.25)
+		tw.tween_property(sprite,"scale",Vector2.ONE,0.27).set_trans(Tween.TRANS_SINE)
+	await get_tree().create_timer(0.58).timeout
+	for sprite in charge_sprites:
+		sprite.queue_free()
+	for key in sources:
+		var i: int = key
+		buttons[i].icon = tile_texture(i)
 	if not rainbows.is_empty():
 		hint.text = "Rainbow lightning!"
 		play_sound("rainbow")
 		var origin := power_center(rainbows[0])
 		var targets: Array[int] = []
-		# Rainbow-converted specials remain visible until their own blast.
 		for i in direct_hit:
 			if i not in rainbows and i in hit:
 				targets.append(i)
-		# Limit the number of simultaneous bolts without skipping any target.
-		var batch := maxi(1,ceili(float(targets.size())/10.0))
+		var batch := maxi(1,ceili(float(targets.size())/9.0))
 		for offset in range(0,targets.size(),batch):
 			var group: Array[int] = []
 			for k in range(offset,mini(offset+batch,targets.size())):
 				var i := targets[k]
-				electric_arc(origin,power_center(i),Color("#a9eaff"),0.36)
+				electric_arc(origin,power_center(i),Color("#82dfff"),0.76)
 				buttons[i].modulate = Color(1.45,1.35,1.45,1.0)
 				if not sources.has(i):
 					group.append(i)
-			await get_tree().create_timer(0.095).timeout
+			await get_tree().create_timer(0.20).timeout
 			reveal_power_targets(group,revealed)
-		await get_tree().create_timer(0.18).timeout
+		await get_tree().create_timer(0.32).timeout
+		power_ring(origin,buttons[rainbows[0]].size.x*1.5,Color("#d9b3ff"),0.54)
 		reveal_power_targets(rainbows,revealed)
+		await get_tree().create_timer(0.24).timeout
 	if not other_sources.is_empty():
 		hint.text = "Power blast!"
 		var first := buttons[0].global_position-fx.global_position
@@ -1932,16 +1964,20 @@ func animate_power_execution(hit: Array[int], direct_hit: Array[int], sources: D
 			var kind: int = sources[i]
 			var center := power_center(i)
 			if kind == Board.ROW or kind == Board.CROSS:
-				electric_arc(center,Vector2(first.x,center.y),Color("#ffbe42"),0.55)
-				electric_arc(center,Vector2(last.x,center.y),Color("#ffbe42"),0.55)
+				electric_arc(center,Vector2(first.x,center.y),Color("#ffbe42"),0.95)
+				electric_arc(center,Vector2(last.x,center.y),Color("#ffbe42"),0.95)
 			if kind == Board.COLUMN or kind == Board.CROSS:
-				electric_arc(center,Vector2(center.x,first.y),Color("#ffbe42"),0.55)
-				electric_arc(center,Vector2(center.x,last.y),Color("#ffbe42"),0.55)
+				electric_arc(center,Vector2(center.x,first.y),Color("#ffbe42"),0.95)
+				electric_arc(center,Vector2(center.x,last.y),Color("#ffbe42"),0.95)
 			if kind == Board.AREA:
-				power_ring(center,buttons[i].size.x*1.65,Color("#ffb352"),0.58)
-				power_ring(center,buttons[i].size.x*1.25,Color("#fff1a0"),0.42)
+				power_ring(center,buttons[i].size.x*2.4,Color("#ff9c36"),0.87)
+				power_ring(center,buttons[i].size.x*1.4,Color("#fff1a0"),0.55)
 		play_sound("blast" if Board.AREA in sources.values() else "stripe")
-		# Propagate from the nearest source in distance bands, rather than erase instantly.
+		await get_tree().create_timer(0.27).timeout
+		if Board.AREA in sources.values():
+			for i in other_sources:
+				if int(sources[i]) == Board.AREA:
+					power_ring(power_center(i),buttons[i].size.x*2.7,Color("#ffd77a"),0.67)
 		var bands: Array = [[],[],[],[],[],[]]
 		for i in hit:
 			if revealed.has(i):
@@ -1956,11 +1992,11 @@ func animate_power_execution(hit: Array[int], direct_hit: Array[int], sources: D
 			typed.assign(group)
 			if not typed.is_empty():
 				reveal_power_targets(typed,revealed)
-				await get_tree().create_timer(0.09).timeout
-		await get_tree().create_timer(0.22).timeout
+				await get_tree().create_timer(0.15).timeout
+		await get_tree().create_timer(0.35).timeout
 	reveal_power_targets(hit,revealed)
-	await get_tree().create_timer(0.18).timeout
-
+	# Let the final candy fragments and shockwave settle before gravity.
+	await get_tree().create_timer(0.42).timeout
 
 func play_sound(key: String) -> void:
 	if sound_enabled and is_instance_valid(sound) and tones.has(key):
