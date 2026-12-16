@@ -84,7 +84,7 @@ var booster_badges: Dictionary = {}
 var booster_discs: Dictionary = {}
 const BOOSTER_NAMES = ["Magic Hammer","Magic Drone","Rocket Blast","Magic Shuffle"]
 const BOOSTER_SHORT = ["Hammer","Drone","Rocket","Shuffle"]
-const BOOSTER_DESC = ["Remove one sweet","Drop four targeted bombs","Destroy a 6 x 6 area","Shuffle the sweets"]
+const BOOSTER_DESC = ["Smash one sweet and its blocker","Drop four targeted bombs","Destroy a 6 x 6 area","Shuffle the sweets"]
 var candy_icons: Array[Texture2D] = []
 var game_panel: MarginContainer
 var home_panel: CenterContainer
@@ -2619,16 +2619,12 @@ func apply_selected_booster(index: int) -> void:
 		power_ring(power_center(index),440,Color("#ffad32"),0.7)
 		await get_tree().create_timer(0.35).timeout
 	else:
-		var hammer := booster_sprite("hammer",power_center(index)+Vector2(0,-110),160)
-		hammer.pivot_offset = hammer.size/2.0
-		hammer.rotation = -0.65
-		var tw := create_tween()
-		tw.tween_property(hammer,"rotation",0.7,0.23).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.parallel().tween_property(hammer,"position",power_center(index)-hammer.size/2.0,0.23)
-		await tw.finished
-		hammer.queue_free()
-		play_impact("pop_fx")
-		power_ring(power_center(index),85,Color("#ffe19c"),0.4)
+		await animate_hammer_strike(index)
+		# The hammer breaks every blocker layer on this single tile.
+		if blockers.has(index):
+			blockers.erase(index)
+		# A direct hammer hit removes only its target, not a special's blast.
+		board.specials.erase(index)
 	await resolve_hits(hit)
 
 func build_power_pages() -> void:
@@ -2837,3 +2833,72 @@ func shuffle_with_effect() -> void:
 	board.shuffle_board()
 	busy = false
 	refresh()
+
+func animate_hammer_strike(index: int) -> void:
+	var center := power_center(index)
+	var dimension := buttons[index].size.x
+	var blocked := blockers.has(index)
+	var ice := objective_mode == 2
+	var tint := Color("#b8f2ff") if ice else Color("#e6a56d")
+	hint.text = "Hammer locked on!"
+	power_ring(center,dimension*0.78,Color("#fff0a0"),0.65)
+	var hammer := booster_sprite("hammer",center+Vector2(0,-dimension*1.5),dimension*2.35)
+	hammer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hammer.pivot_offset = hammer.size*Vector2(0.68,0.76)
+	hammer.rotation = -0.18
+	hammer.modulate.a = 0.0
+	var start := hammer.position
+	var appear := create_tween().set_parallel(true)
+	appear.tween_property(hammer,"modulate:a",1.0,0.22)
+	appear.tween_property(hammer,"position",start+Vector2(0,-dimension*0.20),0.22).set_trans(Tween.TRANS_SINE)
+	await appear.finished
+	var wind := create_tween().set_parallel(true)
+	wind.tween_property(hammer,"rotation",-0.95,0.32).set_trans(Tween.TRANS_SINE)
+	wind.tween_property(hammer,"position",start+Vector2(dimension*0.28,-dimension*0.42),0.32).set_trans(Tween.TRANS_SINE)
+	await wind.finished
+	play_impact("beam_fx")
+	var strike := create_tween().set_parallel(true)
+	strike.tween_property(hammer,"rotation",0.38,0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	strike.tween_property(hammer,"position",center-hammer.size*Vector2(0.40,0.42),0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await strike.finished
+	play_impact("boom_fx")
+	power_ring(center,dimension*1.05,Color("#ffe3a0"),0.48)
+	burst_cloud(center,dimension*0.85)
+	var tile := buttons[index]
+	var rest := tile.position
+	var shake := create_tween()
+	for offset in [Vector2(-5,3),Vector2(5,-3),Vector2(-3,1),Vector2.ZERO]:
+		shake.tween_property(tile,"position",rest+offset,0.035)
+	if blocked:
+		var cracks := Node2D.new()
+		fx.add_child(cracks)
+		cracks.position = center
+		for k in range(6):
+			var ray := Vector2.from_angle(float(k)*TAU/6.0+0.23)
+			var line := Line2D.new()
+			line.width = 4.0
+			line.default_color = tint
+			line.points = PackedVector2Array([Vector2.ZERO,ray*dimension*0.18,ray.rotated(0.30)*dimension*0.32,ray*dimension*0.48])
+			cracks.add_child(line)
+		await get_tree().create_timer(0.13).timeout
+		play_impact("pop_fx")
+		for k in range(12):
+			var shard := Polygon2D.new()
+			shard.polygon = PackedVector2Array([Vector2(-9,5),Vector2(2,-11),Vector2(10,8)])
+			shard.color = tint.lightened(randf_range(0.0,0.35))
+			cracks.add_child(shard)
+			var drift := Vector2.from_angle(float(k)*TAU/12.0)*dimension*randf_range(0.55,1.0)
+			var fly := create_tween().set_parallel(true)
+			fly.tween_property(shard,"position",drift,0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			fly.tween_property(shard,"rotation",randf_range(-2.5,2.5),0.42)
+			fly.tween_property(shard,"modulate:a",0.0,0.42)
+		var fade := create_tween()
+		fade.tween_property(cracks,"modulate:a",0.0,0.45)
+		fade.tween_callback(cracks.queue_free)
+	spawn_sparks([index])
+	var retreat := create_tween().set_parallel(true)
+	retreat.tween_property(hammer,"position",hammer.position+Vector2(0,-dimension*0.45),0.25).set_trans(Tween.TRANS_SINE)
+	retreat.tween_property(hammer,"modulate:a",0.0,0.25)
+	await retreat.finished
+	hammer.queue_free()
+	await get_tree().create_timer(0.15).timeout
