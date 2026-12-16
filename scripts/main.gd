@@ -2178,7 +2178,8 @@ func build_game_header(column: VBoxContainer) -> void:
 	top.add_theme_constant_override("separation",8)
 	column.add_child(top)
 	top.add_child(hud_button("home",show_map))
-	var life := hud_panel(top,"pink",Vector2(248,90))
+	var life := hud_panel(top,"pink",Vector2(208,90))
+	compact_hud_style(life,"pink")
 	var life_row := HBoxContainer.new()
 	life_row.add_theme_constant_override("separation",8)
 	life.add_child(life_row)
@@ -2191,18 +2192,19 @@ func build_game_header(column: VBoxContainer) -> void:
 	game_life_clock = hud_label("Full lives",23,Color("#ffe18a"))
 	life_text.add_child(game_life_clock)
 	var brand := art_rect(premium["logo"])
-	brand.custom_minimum_size = Vector2(246,110)
+	brand.custom_minimum_size = Vector2(200,110)
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	top.add_child(brand)
-	var profile := hud_panel(top,"purple",Vector2(230,90))
+	var profile := hud_panel(top,"purple",Vector2(185,90))
+	compact_hud_style(profile,"purple")
 	var profile_row := HBoxContainer.new()
 	profile_row.add_theme_constant_override("separation",6)
 	profile.add_child(profile_row)
-	game_avatar = hud_icon(candy_icons[player.avatar],Vector2(58,58))
+	game_avatar = hud_icon(candy_icons[player.avatar],Vector2(48,48))
 	profile_row.add_child(game_avatar)
 	game_username = hud_label(player.username,25)
-	game_username.custom_minimum_size.x = 105
+	game_username.custom_minimum_size.x = 90
 	game_username.clip_text = true
 	game_username.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	game_username.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2328,3 +2330,11 @@ func draw_score_timeline() -> void:
 		outline.append(star[0])
 		c.draw_polyline(outline,Color("#fff2af"),2.5,true)
 		c.draw_string(font,Vector2(x-43,89),str(goals[i]),HORIZONTAL_ALIGNMENT_CENTER,86,23,Color("#fff3c5"))
+
+func compact_hud_style(panel: PanelContainer, kind: String) -> void:
+	var style := glossy_style(kind,false).duplicate() as StyleBoxTexture
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 8
+	style.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel",style)
