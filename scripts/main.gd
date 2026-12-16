@@ -2828,18 +2828,7 @@ func launch_drone() -> void:
 	busy = true
 	refresh()
 	hint.text = "Drone preparing for takeoff..."
-	var craft := booster_sprite("drone",Vector2(110,480),190)
-	var flight_texture := AnimatedTexture.new()
-	flight_texture.frames = 6
-	flight_texture.speed_scale = 1.0
-	for frame in range(6):
-		var region := AtlasTexture.new()
-		region.atlas = preload("res://assets/premium/drone_flight.webp")
-		region.region = Rect2((frame % 3)*256,floori(float(frame)/3.0)*256,256,256)
-		region.filter_clip = true
-		flight_texture.set_frame_texture(frame,region)
-		flight_texture.set_frame_duration(frame,0.085)
-	craft.texture = flight_texture
+	var craft := make_drone_rig(Vector2(110,480),240.0)
 	craft.pivot_offset = craft.size/2.0
 	craft.modulate.a = 0.0
 	var appear := create_tween()
@@ -2851,18 +2840,18 @@ func launch_drone() -> void:
 		var center := centers[n]
 		var area := drone_blast_area(center)
 		var destination := power_center(center)
-		var hover := destination-Vector2(craft.size.x/2.0,craft.size.y/2.0+110)
+		var hover := destination-Vector2(craft.size.x/2.0,craft.size.y/2.0+105)
 		hint.text = "Drone approaching zone %d / 4" % (n+1)
 		var flight := create_tween()
 		flight.tween_property(craft,"rotation",-0.10,0.15)
-		flight.tween_property(craft,"position",hover,0.68).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		flight.parallel().tween_property(craft,"rotation",0.0,0.68)
+		flight.tween_property(craft,"position",hover,0.88).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		flight.parallel().tween_property(craft,"rotation",0.0,0.88)
 		await flight.finished
 		for tile in area:
 			power_ring(power_center(tile),buttons[tile].size.x*0.48,Color("#ffe09c"),0.55)
 		hint.text = "Target locked — bomb %d / 4" % (n+1)
 		await get_tree().create_timer(0.30).timeout
-		var bomb := drone_bomb_visual(craft.position+Vector2(craft.size.x/2.0,craft.size.y*0.77))
+		var bomb := drone_bomb_visual(craft.position+Vector2(craft.size.x/2.0,craft.size.y*0.58))
 		play_impact("beam_fx")
 		var drop := create_tween()
 		drop.tween_property(bomb,"position",destination,0.43).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -2980,3 +2969,51 @@ func animate_hammer_strike(index: int) -> void:
 	await retreat.finished
 	hammer.queue_free()
 	await get_tree().create_timer(0.15).timeout
+
+func make_drone_rig(center: Vector2, dimension: float) -> Control:
+	var craft := Control.new()
+	craft.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx.add_child(craft)
+	craft.size = Vector2.ONE*dimension
+	craft.position = center-craft.size/2.0
+	var visual := Control.new()
+	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	craft.add_child(visual)
+	visual.size = craft.size
+	var shadow := Polygon2D.new()
+	var shadow_points := PackedVector2Array()
+	for k in range(48):
+		var angle := float(k)*TAU/48.0
+		shadow_points.append(Vector2(cos(angle)*dimension*0.36,sin(angle)*dimension*0.14))
+	shadow.polygon = shadow_points
+	shadow.color = Color(0.09,0.04,0.13,0.30)
+	craft.add_child(shadow)
+	craft.move_child(shadow,0)
+	shadow.position = Vector2(dimension*0.5,dimension*0.92)
+	var atlas := preload("res://assets/premium/drone_rig.webp")
+	var hull_tex := AtlasTexture.new()
+	hull_tex.atlas = atlas
+	hull_tex.region = Rect2(0,0,512,512)
+	hull_tex.filter_clip = true
+	var hull := hud_icon(hull_tex,Vector2.ZERO)
+	visual.add_child(hull)
+	hull.size = Vector2.ONE*dimension
+	var rotor_tex := AtlasTexture.new()
+	rotor_tex.atlas = atlas
+	rotor_tex.region = Rect2(512,0,128,128)
+	rotor_tex.filter_clip = true
+	for i in range(4):
+		var hub: Vector2 = [Vector2(100,141),Vector2(412,141),Vector2(100,375),Vector2(412,375)][i]
+		var rotor := hud_icon(rotor_tex,Vector2.ZERO)
+		visual.add_child(rotor)
+		rotor.size = Vector2.ONE*dimension*96.0/512.0
+		rotor.position = hub*dimension/512.0-rotor.size/2.0
+		rotor.pivot_offset = rotor.size/2.0
+		rotor.rotation = float(i)*0.7
+		var spin := rotor.create_tween().set_loops()
+		var direction := 1.0 if i == 0 or i == 3 else -1.0
+		spin.tween_property(rotor,"rotation",TAU*direction,0.24).as_relative()
+	var bob := visual.create_tween().set_loops()
+	bob.tween_property(visual,"position:y",-5.0,0.40).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	bob.tween_property(visual,"position:y",5.0,0.40).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	return craft
