@@ -100,6 +100,19 @@ var busy := false
 var ended := false
 var buttons: Array[Button] = []
 var status: Label
+var game_lives: Label
+var game_life_clock: Label
+var game_coins: Label
+var game_avatar: TextureRect
+var game_username: Label
+var game_mute: Button
+var mission_art: TextureRect
+var mission_count: Label
+var game_moves: Label
+var score_timeline: Control
+var timeline_score := 0.0
+var timeline_tween: Tween
+var profile_from_game := false
 var hint: Label
 
 func _ready() -> void:
@@ -140,59 +153,7 @@ func _ready() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	center.add_child(column)
-	var navigation := HBoxContainer.new()
-	navigation.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_child(navigation)
-	var map_button := Button.new()
-	map_button.text = "⌂"
-	map_button.tooltip_text = "Level map"
-	decorate_button(map_button)
-	map_button.custom_minimum_size = Vector2(130,116)
-	map_button.pressed.connect(show_map)
-	navigation.add_child(map_button)
-	var brand := art_rect(premium["logo"])
-	brand.custom_minimum_size = Vector2(590,218)
-	brand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	navigation.add_child(brand)
-	var gear := Button.new()
-	gear.text = "⚙"
-	gear.tooltip_text = "Game settings"
-	decorate_button(gear)
-	gear.custom_minimum_size = Vector2(130,116)
-	gear.pressed.connect(show_game_settings)
-	navigation.add_child(gear)
-	column.add_child(make_reward_hud())
-	level_label = make_label("", 34)
-	var level_banner := PanelContainer.new()
-	level_banner.add_theme_stylebox_override("panel", glossy_style("purple", false))
-	level_banner.add_child(level_label)
-	column.add_child(level_banner)
-	var objective_panel := PanelContainer.new()
-	objective_panel.add_theme_stylebox_override("panel", gold_panel())
-	column.add_child(objective_panel)
-	var objectives := VBoxContainer.new()
-	objectives.add_theme_constant_override("separation", 3)
-	objective_panel.add_child(objectives)
-	status = make_label("", 40)
-	status.add_theme_color_override("font_color", Color("#9d155f"))
-	status.add_theme_constant_override("outline_size", 0)
-	objectives.add_child(status)
-	objective_label = make_label("", 34)
-	objective_label.add_theme_color_override("font_color", Color("#7d1b58"))
-	objective_label.add_theme_constant_override("outline_size", 0)
-	objectives.add_child(objective_label)
-	progress_bar = ProgressBar.new()
-	progress_bar.custom_minimum_size.y = 30
-	progress_bar.show_percentage = false
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color("#3d135e")
-	track.set_corner_radius_all(12)
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color("#ffce2c")
-	fill.set_corner_radius_all(12)
-	progress_bar.add_theme_stylebox_override("background", track)
-	progress_bar.add_theme_stylebox_override("fill", fill)
-	column.add_child(progress_bar)
+	build_game_header(column)
 	var board_frame := PanelContainer.new()
 	var frame := StyleBoxFlat.new()
 	frame.bg_color = Color("#3c075b")
@@ -291,12 +252,20 @@ func make_label(value: String, font_size: int) -> Label:
 	return label
 
 func refresh() -> void:
-	level_label.text = "Sweet Adventure  |  Level %d / 20" % level
-	status.text = "Score %d     Moves %d" % [score, moves]
-	objective_label.text = objective_text()
+	level_label.text = "Sweet Adventure  |  Level %d" % level
+	status.text = str(score)
+	game_moves.text = str(moves)
+	game_moves.add_theme_color_override("font_color",Color("#ffb1ad") if moves <= 5 else Color("#fff4c6"))
+	refresh_mission()
 	next_button.hide()
-	progress_bar.max_value = objective_total()
-	progress_bar.value = objective_progress()
+	if is_instance_valid(timeline_tween):
+		timeline_tween.kill()
+	if score == 0:
+		timeline_score = 0.0
+		score_timeline.queue_redraw()
+	else:
+		timeline_tween = create_tween()
+		timeline_tween.tween_method(update_timeline_value,timeline_score,float(score),0.38).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	for i in range(buttons.size()):
 		var t: int = board.cells[i]
 		var button := buttons[i]
@@ -719,6 +688,12 @@ func clock_text(seconds: int) -> String:
 
 func update_rewards() -> void:
 	rewards.recover()
+	if is_instance_valid(game_lives):
+		game_lives.text = "%d/3" % rewards.lives
+		game_life_clock.text = "Full lives" if rewards.lives == 3 else "Next: "+clock_text(maxi(0,rewards.next_life-rewards.now()))
+		game_coins.text = str(rewards.coins)
+		game_username.text = player.username
+		game_avatar.texture = candy_icons[player.avatar]
 	var value := "Lives %d/3   |   Coins %d" % [rewards.lives, rewards.coins]
 	if rewards.lives < 3:
 		value += "   |   " + clock_text(rewards.next_life - rewards.now())
@@ -943,11 +918,23 @@ func build_profile() -> void:
 	col.add_child(back)
 	back.pressed.connect(func():
 		profile_panel.hide()
-		show_home()
+		if profile_from_game:
+			profile_from_game = false
+			game_panel.show()
+			set_process_input(true)
+			update_rewards()
+		else:
+			show_home()
 	)
 	profile_panel.hide()
 
 func show_profile() -> void:
+	profile_from_game = game_panel.visible
+	if profile_from_game and busy:
+		return
+	if profile_from_game:
+		game_panel.hide()
+		set_process_input(false)
 	home_panel.hide()
 	username_input.text = player.username
 	choose_avatar(player.avatar)
@@ -1673,6 +1660,9 @@ func toggle_sound() -> void:
 		home_audio_button.text = value
 	if is_instance_valid(settings_sound):
 		settings_sound.text = value
+	if is_instance_valid(game_mute):
+		game_mute.icon = hud_symbol("music" if sound_enabled else "mute")
+		game_mute.tooltip_text = "Mute music and effects" if sound_enabled else "Enable music and effects"
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio","enabled",sound_enabled)
 	cfg.save("user://audio.cfg")
@@ -2115,3 +2105,226 @@ func burst_cloud(center: Vector2, radius: float) -> void:
 	var cleanup := create_tween()
 	cleanup.tween_interval(0.72)
 	cleanup.tween_callback(cloud.queue_free)
+
+func hud_label(value: String, font_size: int, color: Color = Color("#fff7d5")) -> Label:
+	var l := make_label(value,font_size)
+	l.add_theme_color_override("font_color",color)
+	l.add_theme_constant_override("outline_size",0)
+	return l
+
+func hud_panel(parent: Container, kind: String, minimum: Vector2) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.custom_minimum_size = minimum
+	p.add_theme_stylebox_override("panel",glossy_style(kind,false))
+	parent.add_child(p)
+	return p
+
+func hud_symbol(kind: String) -> Texture2D:
+	var markup: String = ""
+	match kind:
+		"heart":
+			markup = '<path d="M32 56C-8 32 1 7 17 8Q27 8 32 20Q37 8 47 8C63 7 72 32 32 56Z" fill="#ff2468" stroke="#ffe18d" stroke-width="3"/><path d="M12 24Q12 12 22 13" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>'
+		"coin":
+			markup = '<circle cx="32" cy="32" r="28" fill="#f0a400" stroke="#fff0a0" stroke-width="4"/><circle cx="32" cy="32" r="21" fill="#ffdc3e" stroke="#bd7500" stroke-width="2"/><path d="M16 22L24 29L32 17L40 29L48 22L44 43H20Z" fill="#d68109" stroke="#fff5ad" stroke-width="2"/>'
+		"music","mute":
+			markup = '<path d="M25 44V13L51 7V36M25 20L51 14" fill="none" stroke="#fff5c5" stroke-width="6" stroke-linecap="round"/><ellipse cx="17" cy="45" rx="10" ry="8" fill="#fff5c5"/><ellipse cx="43" cy="37" rx="10" ry="8" fill="#fff5c5"/>'
+			if kind == "mute":
+				markup += '<path d="M7 7L57 57" stroke="#ff5e76" stroke-width="8" stroke-linecap="round"/>'
+		"gear":
+			markup = '<path d="M26 4H38L41 12L49 15L57 13L62 24L56 30V36L62 43L56 54L48 51L40 55L38 62H26L24 54L16 51L8 54L2 43L8 36V30L2 23L8 13L16 15L24 11Z" fill="#fff5c5"/><circle cx="32" cy="33" r="11" fill="#7a126d"/>'
+		"home":
+			markup = '<path d="M5 29L32 6L59 29L53 35L48 30V57H16V30L11 35Z" fill="#fff5c5"/><rect x="26" y="37" width="12" height="20" rx="2" fill="#8b126b"/>'
+		"ice":
+			markup = '<rect x="5" y="5" width="54" height="54" rx="13" fill="#60cef9" stroke="#d8faff" stroke-width="4"/><path d="M32 10V54M13 21L51 43M13 43L51 21" stroke="white" stroke-width="4" stroke-linecap="round"/>'
+		"chocolate":
+			markup = '<rect x="5" y="5" width="54" height="54" rx="9" fill="#582812" stroke="#f0b375" stroke-width="3"/><path d="M32 8V56M8 32H56" stroke="#bd7547" stroke-width="4"/><path d="M13 15H24M38 15H49" stroke="#e5a66c" stroke-width="3"/>'
+		_:
+			markup = '<path d="M32 3L41 22L62 25L47 40L50 61L32 51L14 61L17 40L2 25L23 22Z" fill="#ffce27" stroke="#fff4a3" stroke-width="3"/>'
+	var img := Image.new()
+	img.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">'+markup+'</svg>')
+	return ImageTexture.create_from_image(img)
+
+func hud_icon(texture: Texture2D, dimensions: Vector2) -> TextureRect:
+	var r := TextureRect.new()
+	r.texture = texture
+	r.custom_minimum_size = dimensions
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+func hud_button(kind: String, action: Callable) -> Button:
+	var b := Button.new()
+	decorate_button(b)
+	b.custom_minimum_size = Vector2(78,78)
+	b.icon = hud_symbol(kind)
+	b.expand_icon = true
+	b.add_theme_constant_override("icon_max_width",48)
+	# Compact borders preserve valuable portrait screen space.
+	for state in ["normal","hover","pressed"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#a71b85") if state != "pressed" else Color("#6e115b")
+		style.border_color = Color("#ffd465")
+		style.set_border_width_all(4)
+		style.set_corner_radius_all(38)
+		for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
+			style.set_content_margin(side,12)
+		b.add_theme_stylebox_override(state,style)
+	b.pressed.connect(action)
+	return b
+
+func build_game_header(column: VBoxContainer) -> void:
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation",8)
+	column.add_child(top)
+	top.add_child(hud_button("home",show_map))
+	var life := hud_panel(top,"pink",Vector2(248,90))
+	var life_row := HBoxContainer.new()
+	life_row.add_theme_constant_override("separation",8)
+	life.add_child(life_row)
+	life_row.add_child(hud_icon(hud_symbol("heart"),Vector2(60,60)))
+	var life_text := VBoxContainer.new()
+	life_text.add_theme_constant_override("separation",0)
+	life_row.add_child(life_text)
+	game_lives = hud_label("3/3",35)
+	life_text.add_child(game_lives)
+	game_life_clock = hud_label("Full lives",23,Color("#ffe18a"))
+	life_text.add_child(game_life_clock)
+	var brand := art_rect(premium["logo"])
+	brand.custom_minimum_size = Vector2(246,110)
+	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brand.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	top.add_child(brand)
+	var profile := hud_panel(top,"purple",Vector2(230,90))
+	var profile_row := HBoxContainer.new()
+	profile_row.add_theme_constant_override("separation",6)
+	profile.add_child(profile_row)
+	game_avatar = hud_icon(candy_icons[player.avatar],Vector2(58,58))
+	profile_row.add_child(game_avatar)
+	game_username = hud_label(player.username,25)
+	game_username.custom_minimum_size.x = 105
+	game_username.clip_text = true
+	game_username.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	game_username.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile_row.add_child(game_username)
+	game_mute = hud_button("music" if sound_enabled else "mute",toggle_sound)
+	game_mute.tooltip_text = "Toggle sound"
+	top.add_child(game_mute)
+	var settings := hud_button("gear",show_game_settings)
+	settings.tooltip_text = "Settings"
+	top.add_child(settings)
+	var second := HBoxContainer.new()
+	second.add_theme_constant_override("separation",12)
+	column.add_child(second)
+	var banner := hud_panel(second,"pink",Vector2(0,72))
+	banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_label = hud_label("",32)
+	banner.add_child(level_label)
+	var coins := hud_panel(second,"purple",Vector2(212,72))
+	var coins_row := HBoxContainer.new()
+	coins.add_child(coins_row)
+	coins_row.add_child(hud_icon(hud_symbol("coin"),Vector2(48,48)))
+	game_coins = hud_label("0",32)
+	coins_row.add_child(game_coins)
+	var mission := PanelContainer.new()
+	mission.add_theme_stylebox_override("panel",gold_panel())
+	column.add_child(mission)
+	var mission_row := HBoxContainer.new()
+	mission_row.add_theme_constant_override("separation",18)
+	mission.add_child(mission_row)
+	mission_art = hud_icon(ingredient_icon,Vector2(114,100))
+	mission_row.add_child(mission_art)
+	var text_col := VBoxContainer.new()
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.add_theme_constant_override("separation",1)
+	mission_row.add_child(text_col)
+	text_col.add_child(hud_label("YOUR MISSION",23,Color("#a22a73")))
+	objective_label = hud_label("",32,Color("#581348"))
+	text_col.add_child(objective_label)
+	mission_count = hud_label("",31,Color("#8c1667"))
+	text_col.add_child(mission_count)
+	var moves_panel := hud_panel(mission_row,"purple",Vector2(180,100))
+	var moves_col := VBoxContainer.new()
+	moves_col.add_theme_constant_override("separation",0)
+	moves_panel.add_child(moves_col)
+	moves_col.add_child(hud_label("MOVES",23))
+	game_moves = hud_label("25",47,Color("#ffe36b"))
+	moves_col.add_child(game_moves)
+	var score_row := HBoxContainer.new()
+	score_row.add_theme_constant_override("separation",8)
+	column.add_child(score_row)
+	var badge := hud_panel(score_row,"purple",Vector2(210,108))
+	var badge_col := VBoxContainer.new()
+	badge.add_child(badge_col)
+	badge_col.add_child(hud_label("SCORE",24))
+	status = hud_label("0",43,Color("#ffe36b"))
+	badge_col.add_child(status)
+	score_timeline = Control.new()
+	score_timeline.custom_minimum_size = Vector2(0,108)
+	score_timeline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	score_timeline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_row.add_child(score_timeline)
+	score_timeline.draw.connect(draw_score_timeline)
+	score_timeline.resized.connect(score_timeline.queue_redraw)
+
+func refresh_mission() -> void:
+	var remaining := maxi(0,objective_total()-objective_progress())
+	match objective_mode:
+		4:
+			mission_art.texture = ingredient_icon
+			objective_label.text = "Deliver golden mangoes"
+		1:
+			mission_art.texture = candy_icons[active_palette[collect_type]]
+			objective_label.text = "Collect "+NAMES[active_palette[collect_type]]
+		2:
+			mission_art.texture = hud_symbol("ice")
+			objective_label.text = "Break ice"
+		3:
+			mission_art.texture = hud_symbol("chocolate")
+			objective_label.text = "Clear chocolate"
+		_:
+			mission_art.texture = hud_symbol("star")
+			objective_label.text = "Reach the target score"
+	mission_count.text = "Complete!" if remaining == 0 else ("%d left  •  %d/%d" % [remaining,objective_progress(),objective_total()])
+
+func update_timeline_value(value: float) -> void:
+	timeline_score = value
+	score_timeline.queue_redraw()
+
+func draw_score_timeline() -> void:
+	var c := score_timeline
+	var w := c.size.x
+	var font := ThemeDB.fallback_font
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color("#78136d")
+	panel.border_color = Color("#ffd35a")
+	panel.set_border_width_all(4)
+	panel.set_corner_radius_all(34)
+	c.draw_style_box(panel,Rect2(0,3,w,102))
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("#3d0b59")
+	track.border_color = Color("#e18bed")
+	track.set_border_width_all(2)
+	track.set_corner_radius_all(15)
+	var start := 25.0
+	var span := maxf(1.0,w-70.0)
+	c.draw_style_box(track,Rect2(start,39,span,24))
+	var first_goal := target if objective_mode == 0 else maxi(1000,roundi(float(target)/500.0)*500)
+	var goals: Array[int] = [first_goal,first_goal*2,first_goal*3]
+	var fill_width := span*clampf(timeline_score/float(goals[2]),0.0,1.0)
+	if fill_width > 1.0:
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color("#ffd32e")
+		fill.set_corner_radius_all(12)
+		c.draw_style_box(fill,Rect2(start,40,fill_width,22))
+	for i in range(3):
+		var x := start+span*float(i+1)/3.0
+		var reached := timeline_score >= goals[i]
+		var star := PackedVector2Array()
+		for k in range(10):
+			star.append(Vector2(x,30)+Vector2.from_angle(-PI/2.0+float(k)*TAU/10.0)*(19.0 if k%2 == 0 else 9.0))
+		c.draw_colored_polygon(star,Color("#ffcf2c") if reached else Color("#a5a1c7"))
+		var outline := star.duplicate()
+		outline.append(star[0])
+		c.draw_polyline(outline,Color("#fff2af"),2.5,true)
+		c.draw_string(font,Vector2(x-43,89),str(goals[i]),HORIZONTAL_ALIGNMENT_CENTER,86,23,Color("#fff3c5"))
