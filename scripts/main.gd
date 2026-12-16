@@ -77,10 +77,14 @@ var booster_buttons: Dictionary = {}
 var shop_buttons: Dictionary = {}
 var shop_counts: Dictionary = {}
 var shop_from_game := false
-const BOOSTER_KEYS = ["hammer","shuffle","rocket","extra_moves","rainbow"]
-const BOOSTER_NAMES = ["Royal Hammer","Magic Shuffle","Rocket Blast","Extra Moves","Rainbow Crush"]
-const BOOSTER_SHORT = ["Hammer","Shuffle","Rocket","+5 Moves","Rainbow"]
-const BOOSTER_DESC = ["Remove one sweet","Refresh the board","Clear a selected row","Add five moves","Clear one sweet color"]
+const BOOSTER_KEYS = ["hammer","drone","rocket","shuffle"]
+const UPLOADED_BOOSTERS = preload("res://assets/premium/uploaded_boosters.webp")
+var uploaded_booster_textures: Dictionary = {}
+var booster_badges: Dictionary = {}
+var booster_discs: Dictionary = {}
+const BOOSTER_NAMES = ["Magic Hammer","Magic Drone","Rocket Blast","Magic Shuffle"]
+const BOOSTER_SHORT = ["Hammer","Drone","Rocket","Shuffle"]
+const BOOSTER_DESC = ["Remove one sweet","Drop four targeted bombs","Destroy a 6 x 6 area","Shuffle the sweets"]
 var candy_icons: Array[Texture2D] = []
 var game_panel: MarginContainer
 var home_panel: CenterContainer
@@ -2453,35 +2457,94 @@ func hud_art_button(parent: Control, key: String, bounds: Rect2, action: Callabl
 	return b
 
 func booster_art(key: String) -> Texture2D:
-	var index: int = BOOSTER_KEYS.find(key)
-	return booster_icons[BOOSTER_SHORT[index]]
+	if not uploaded_booster_textures.has(key):
+		var tex := AtlasTexture.new()
+		tex.atlas = UPLOADED_BOOSTERS
+		tex.region = Rect2(BOOSTER_KEYS.find(key)*256,0,256,256)
+		tex.filter_clip = true
+		uploaded_booster_textures[key] = tex
+	return uploaded_booster_textures[key]
 
 func build_booster_bar(column: VBoxContainer) -> void:
+	var panel := PanelContainer.new()
+	var skin := StyleBoxFlat.new()
+	skin.bg_color = Color("#fce9e3")
+	skin.set_corner_radius_all(34)
+	skin.shadow_color = Color("#54203c80")
+	skin.shadow_size = 8
+	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
+		skin.set_content_margin(side,12)
+	panel.add_theme_stylebox_override("panel",skin)
+	column.add_child(panel)
 	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation",8)
-	column.add_child(bar)
+	bar.add_theme_constant_override("separation",16)
+	panel.add_child(bar)
+	var settings := Button.new()
+	settings.icon = hud_texture("gear")
+	settings.expand_icon = true
+	settings.custom_minimum_size = Vector2(94,134)
+	settings.flat = true
+	settings.focus_mode = Control.FOCUS_NONE
+	settings.pressed.connect(show_game_settings)
+	bar.add_child(settings)
 	for key in BOOSTER_KEYS:
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(155,144)
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bar.add_child(slot)
 		var b := Button.new()
+		b.flat = true
+		b.focus_mode = Control.FOCUS_NONE
 		b.icon = booster_art(key)
 		b.expand_icon = true
-		b.add_theme_constant_override("icon_max_width",92)
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		decorate_button(b)
-		b.add_theme_font_size_override("font_size",23)
-		b.custom_minimum_size = Vector2(0,142)
-		bar.add_child(b)
+		b.add_theme_constant_override("icon_max_width",112)
+		b.custom_minimum_size = Vector2(128,128)
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		slot.add_child(b)
+		b.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		b.offset_left = -64
+		b.offset_top = -70
+		b.offset_right = 64
+		b.offset_bottom = 58
+		for state in ["normal","hover","pressed","disabled","focus"]:
+			var disc := StyleBoxFlat.new()
+			disc.bg_color = Color("#ffffff") if state != "pressed" else Color("#fff2cf")
+			disc.set_corner_radius_all(64)
+			disc.set_border_width_all(3)
+			disc.border_color = Color("#f5d4c8")
+			if state == "disabled":
+				disc.bg_color = Color("#f3e1df")
+			b.add_theme_stylebox_override(state,disc)
+		b.flat = false
 		booster_buttons[key] = b
+		b.tooltip_text = BOOSTER_NAMES[BOOSTER_KEYS.find(key)]
 		b.pressed.connect(choose_booster.bind(key))
+		var badge_panel := PanelContainer.new()
+		var badge_skin := StyleBoxFlat.new()
+		badge_skin.bg_color = Color("#299f94")
+		badge_skin.set_corner_radius_all(22)
+		badge_skin.set_border_width_all(2)
+		badge_skin.border_color = Color.WHITE
+		badge_panel.add_theme_stylebox_override("panel",badge_skin)
+		badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.add_child(badge_panel)
+		badge_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		badge_panel.offset_left = 28
+		badge_panel.offset_top = 24
+		badge_panel.offset_right = 76
+		badge_panel.offset_bottom = 70
+		var badge := hud_label("0",28,Color.WHITE)
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge_panel.add_child(badge)
+		booster_badges[key] = badge
 	var links := HBoxContainer.new()
 	links.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_child(links)
 	for title in ["COIN SHOP","POWER GUIDE"]:
 		var link := Button.new()
 		link.text = title
-		link.add_theme_font_size_override("font_size",26)
 		decorate_button(link)
+		link.add_theme_font_size_override("font_size",26)
 		link.custom_minimum_size.y = 65
 		links.add_child(link)
 		if title == "COIN SHOP":
@@ -2493,8 +2556,8 @@ func refresh_booster_ui() -> void:
 	for key in booster_buttons:
 		var b: Button = booster_buttons[key]
 		var count := int(rewards.get(key))
-		var index: int = BOOSTER_KEYS.find(key)
-		b.text = "%s  %s" % [BOOSTER_SHORT[index],str(count) if count > 0 else "+"]
+		var badge: Label = booster_badges[key]
+		badge.text = str(count)
 		b.disabled = busy or ended
 		b.modulate = Color("#fff0a0") if armed_booster == key else Color.WHITE
 	if is_instance_valid(shop_balance):
@@ -2521,12 +2584,12 @@ func choose_booster(key: String) -> void:
 	selected = -1
 	match key:
 		"shuffle":
-			use_shuffle()
-		"extra_moves":
-			use_extra_moves()
+			await shuffle_with_effect()
+		"drone":
+			await launch_drone()
 		_:
 			armed_booster = key
-			hint.text = "Tap a sweet to " + ("clear its row" if key == "rocket" else ("clear its color" if key == "rainbow" else "remove it"))
+			hint.text = "Select a rocket target (6 x 6)" if key == "rocket" else "Tap one sweet to smash"
 			refresh()
 
 func apply_selected_booster(index: int) -> void:
@@ -2538,11 +2601,31 @@ func apply_selected_booster(index: int) -> void:
 		refresh()
 		return
 	selected = -1
+	busy = true
+	refresh()
 	var hit: Array[int] = [index]
 	if key == "rocket":
-		board.specials[index] = Board.ROW
-	elif key == "rainbow":
-		board.specials[index] = Board.RAINBOW
+		hit = rocket_targets(index)
+		var rocket := booster_sprite("rocket",Vector2(88,1600),150)
+		var tw := create_tween()
+		tw.tween_property(rocket,"position",power_center(index)-rocket.size/2.0,0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		await tw.finished
+		rocket.queue_free()
+		play_impact("boom_fx")
+		burst_cloud(power_center(index),360)
+		power_ring(power_center(index),440,Color("#ffad32"),0.7)
+		await get_tree().create_timer(0.35).timeout
+	else:
+		var hammer := booster_sprite("hammer",power_center(index)+Vector2(0,-110),160)
+		hammer.pivot_offset = hammer.size/2.0
+		hammer.rotation = -0.65
+		var tw := create_tween()
+		tw.tween_property(hammer,"rotation",0.7,0.23).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(hammer,"position",power_center(index)-hammer.size/2.0,0.23)
+		await tw.finished
+		hammer.queue_free()
+		play_impact("pop_fx")
+		power_ring(power_center(index),85,Color("#ffe19c"),0.4)
 	await resolve_hits(hit)
 
 func build_power_pages() -> void:
@@ -2659,3 +2742,95 @@ func buy_power(key: String) -> void:
 	else:
 		shop_message.text = "Not enough coins"
 	refresh_booster_ui()
+
+func booster_sprite(key: String, center: Vector2, dimension: float) -> TextureRect:
+	var sprite := hud_icon(booster_art(key),Vector2.ZERO)
+	fx.add_child(sprite)
+	sprite.size = Vector2.ONE*dimension
+	sprite.position = center-sprite.size/2.0
+	return sprite
+
+func rocket_targets(index: int) -> Array[int]:
+	var x0 := clampi(index % Board.SIZE-2,0,Board.SIZE-6)
+	var y0 := clampi(floori(float(index)/Board.SIZE)-2,0,Board.SIZE-6)
+	var result: Array[int] = []
+	for y in range(y0,y0+6):
+		for x in range(x0,x0+6):
+			var i := y*Board.SIZE+x
+			if board.playable(i) and board.cells[i] != Board.INGREDIENT:
+				result.append(i)
+	return result
+
+func drone_targets() -> Array[int]:
+	var priority: Array[int] = []
+	var other: Array[int] = []
+	for i in range(board.cells.size()):
+		if not board.playable(i) or board.cells[i] == Board.INGREDIENT:
+			continue
+		if blockers.has(i) or (objective_mode == 1 and board.cells[i] == collect_type):
+			priority.append(i)
+		elif objective_mode == 4 and board.playable(i-Board.SIZE) and board.cells[i-Board.SIZE] == Board.INGREDIENT:
+			priority.append(i)
+		else:
+			other.append(i)
+	priority.shuffle()
+	other.shuffle()
+	priority.append_array(other)
+	return priority.slice(0,mini(4,priority.size()))
+
+func launch_drone() -> void:
+	var hit := drone_targets()
+	if hit.is_empty() or not rewards.use_booster("drone"):
+		return
+	busy = true
+	refresh()
+	hint.text = "Drone targeting mission sweets..."
+	var craft := booster_sprite("drone",Vector2(110,480),174)
+	for i in hit:
+		var destination := power_center(i)
+		var tw := create_tween()
+		tw.tween_property(craft,"position",destination-Vector2(87,190),0.48).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		await tw.finished
+		var bomb := ColorRect.new()
+		bomb.color = Color("#ffb72a")
+		bomb.size = Vector2(20,20)
+		bomb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fx.add_child(bomb)
+		bomb.position = destination-Vector2(10,80)
+		var drop := create_tween()
+		drop.tween_property(bomb,"position",destination-Vector2(10,10),0.25)
+		await drop.finished
+		bomb.queue_free()
+		play_impact("boom_fx")
+		power_ring(destination,90,Color("#ffca52"),0.45)
+		burst_cloud(destination,92)
+		buttons[i].modulate = Color(1.5,1.3,1.1,0.35)
+		await get_tree().create_timer(0.15).timeout
+	craft.queue_free()
+	await resolve_hits(hit)
+
+func shuffle_with_effect() -> void:
+	if not rewards.use_booster("shuffle"):
+		return
+	busy = true
+	refresh()
+	hint.text = "Magic shuffle!"
+	var sprites: Array[TextureRect] = []
+	var locations: Array[Vector2] = []
+	for i in range(board.cells.size()):
+		if board.playable(i):
+			var sprite := candy_sprite(i)
+			sprites.append(sprite)
+			locations.append(sprite.position)
+			buttons[i].icon = null
+	locations.shuffle()
+	var tw := create_tween().set_parallel(true)
+	for i in range(sprites.size()):
+		tw.tween_property(sprites[i],"position",locations[i],0.55).set_trans(Tween.TRANS_SINE)
+	play_sound("power")
+	await tw.finished
+	for sprite in sprites:
+		sprite.queue_free()
+	board.shuffle_board()
+	busy = false
+	refresh()
