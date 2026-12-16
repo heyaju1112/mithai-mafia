@@ -2829,6 +2829,17 @@ func launch_drone() -> void:
 	refresh()
 	hint.text = "Drone preparing for takeoff..."
 	var craft := booster_sprite("drone",Vector2(110,480),190)
+	var flight_texture := AnimatedTexture.new()
+	flight_texture.frames = 6
+	flight_texture.speed_scale = 1.0
+	for frame in range(6):
+		var region := AtlasTexture.new()
+		region.atlas = preload("res://assets/premium/drone_flight.webp")
+		region.region = Rect2((frame % 3)*256,floori(float(frame)/3.0)*256,256,256)
+		region.filter_clip = true
+		flight_texture.set_frame_texture(frame,region)
+		flight_texture.set_frame_duration(frame,0.085)
+	craft.texture = flight_texture
 	craft.pivot_offset = craft.size/2.0
 	craft.modulate.a = 0.0
 	var appear := create_tween()
