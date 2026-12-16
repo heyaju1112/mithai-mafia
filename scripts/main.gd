@@ -30,6 +30,8 @@ var hud_canvases: Array[Control] = []
 var board = Board.new()
 var fx: Control
 var sound: AudioStreamPlayer
+var impact_players: Array[AudioStreamPlayer] = []
+var impact_cursor := 0
 var music: AudioStreamPlayer
 var power_icons: Dictionary = {}
 var booster_icons: Dictionary = {}
@@ -1088,6 +1090,13 @@ func build_audio() -> void:
 	tones["swap"] = sweet_effect("swap", 0.13)
 	tones["fall"] = sweet_effect("fall", 0.15)
 	tones["lose"] = sweet_effect("lose", 0.72)
+	for key in ["charge_fx","zap_fx","beam_fx","boom_fx","pop_fx"]:
+		tones[key] = make_impact_audio(key)
+	for i in range(8):
+		var voice := AudioStreamPlayer.new()
+		voice.volume_db = -5.0
+		add_child(voice)
+		impact_players.append(voice)
 	music = AudioStreamPlayer.new()
 	music.volume_db = -18
 	add_child(music)
@@ -1671,6 +1680,8 @@ func toggle_sound() -> void:
 		music.play()
 	else:
 		sound.stop()
+		for voice in impact_players:
+			voice.stop()
 		music.stop()
 
 func build_game_settings() -> void:
@@ -1915,7 +1926,7 @@ func animate_power_execution(hit: Array[int], direct_hit: Array[int], sources: D
 			other_sources.append(i)
 	# Hold the board in place while the source swells and charges.
 	hint.text = "Charging power..."
-	play_sound("power")
+	play_impact("charge_fx")
 	for key in sources:
 		var i: int = key
 		power_ring(power_center(i),buttons[i].size.x*0.82,Color("#ffe870"),0.62)
@@ -1935,13 +1946,13 @@ func animate_power_execution(hit: Array[int], direct_hit: Array[int], sources: D
 		buttons[i].icon = tile_texture(i)
 	if not rainbows.is_empty():
 		hint.text = "Rainbow lightning!"
-		play_sound("rainbow")
+		play_impact("zap_fx")
 		var origin := power_center(rainbows[0])
 		var targets: Array[int] = []
 		for i in direct_hit:
 			if i not in rainbows and i in hit:
 				targets.append(i)
-		var batch := maxi(1,ceili(float(targets.size())/9.0))
+		var batch := maxi(1,ceili(float(targets.size())/6.0))
 		for offset in range(0,targets.size(),batch):
 			var group: Array[int] = []
 			for k in range(offset,mini(offset+batch,targets.size())):
@@ -1950,7 +1961,8 @@ func animate_power_execution(hit: Array[int], direct_hit: Array[int], sources: D
 				buttons[i].modulate = Color(1.45,1.35,1.45,1.0)
 				if not sources.has(i):
 					group.append(i)
-			await get_tree().create_timer(0.20).timeout
+			await get_tree().create_timer(0.37).timeout
+			play_impact("pop_fx")
 			reveal_power_targets(group,revealed)
 		await get_tree().create_timer(0.32).timeout
 		power_ring(origin,buttons[rainbows[0]].size.x*1.5,Color("#d9b3ff"),0.54)
@@ -1964,19 +1976,21 @@ func animate_power_execution(hit: Array[int], direct_hit: Array[int], sources: D
 			var kind: int = sources[i]
 			var center := power_center(i)
 			if kind == Board.ROW or kind == Board.CROSS:
-				electric_arc(center,Vector2(first.x,center.y),Color("#ffbe42"),0.95)
-				electric_arc(center,Vector2(last.x,center.y),Color("#ffbe42"),0.95)
+				sweep_beam(center,Vector2(first.x,center.y),Color("#ffad32"))
+				sweep_beam(center,Vector2(last.x,center.y),Color("#ffad32"))
 			if kind == Board.COLUMN or kind == Board.CROSS:
-				electric_arc(center,Vector2(center.x,first.y),Color("#ffbe42"),0.95)
-				electric_arc(center,Vector2(center.x,last.y),Color("#ffbe42"),0.95)
+				sweep_beam(center,Vector2(center.x,first.y),Color("#ffad32"))
+				sweep_beam(center,Vector2(center.x,last.y),Color("#ffad32"))
 			if kind == Board.AREA:
+				burst_cloud(center,buttons[i].size.x*2.4)
 				power_ring(center,buttons[i].size.x*2.4,Color("#ff9c36"),0.87)
 				power_ring(center,buttons[i].size.x*1.4,Color("#fff1a0"),0.55)
-		play_sound("blast" if Board.AREA in sources.values() else "stripe")
+		play_impact("boom_fx" if Board.AREA in sources.values() else "beam_fx")
 		await get_tree().create_timer(0.27).timeout
 		if Board.AREA in sources.values():
 			for i in other_sources:
 				if int(sources[i]) == Board.AREA:
+					burst_cloud(power_center(i),buttons[i].size.x*2.7)
 					power_ring(power_center(i),buttons[i].size.x*2.7,Color("#ffd77a"),0.67)
 		var bands: Array = [[],[],[],[],[],[]]
 		for i in hit:
@@ -2002,3 +2016,102 @@ func play_sound(key: String) -> void:
 	if sound_enabled and is_instance_valid(sound) and tones.has(key):
 		sound.stream = tones[key]
 		sound.play()
+
+func play_impact(key: String) -> void:
+	if not sound_enabled or impact_players.is_empty() or not tones.has(key):
+		return
+	var voice := impact_players[impact_cursor % impact_players.size()]
+	impact_cursor += 1
+	voice.stream = tones[key]
+	voice.play()
+
+func make_impact_audio(kind: String) -> AudioStreamWAV:
+	var rate := 22050
+	var duration := 0.68
+	if kind == "pop_fx":
+		duration = 0.21
+	elif kind == "boom_fx":
+		duration = 0.90
+	var count := int(rate*duration)
+	var bytes := PackedByteArray()
+	bytes.resize(count*2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4821
+	var low := 0.0
+	for i in range(count):
+		var t := float(i)/rate
+		var u := t/duration
+		var noise := rng.randf_range(-1.0,1.0)
+		low = lerpf(low,noise,0.085)
+		var v := 0.0
+		match kind:
+			"charge_fx":
+				v = (sin(TAU*(110.0*t+620.0*t*t))*0.46+sin(TAU*(221.0*t+1240.0*t*t))*0.17+noise*0.08)*sin(PI*u)
+			"zap_fx":
+				var crack := pow(absf(sin(TAU*43.0*t)),7.0)
+				v = (noise*0.38+sin(TAU*(620.0*t+450.0*t*t))*0.30+sin(TAU*120.0*t)*0.24)*crack*exp(-t*2.9)
+			"beam_fx":
+				v = (sin(TAU*(135.0*t+850.0*t*t))*0.38+sin(TAU*(270.0*t+1700.0*t*t))*0.13+low*1.3+noise*0.12)*sin(PI*u)
+			"boom_fx":
+				v = sin(TAU*(92.0*t-26.0*t*t))*0.65*exp(-t*5.8)+low*1.7*exp(-t*6.5)+noise*0.24*exp(-t*19.0)
+			"pop_fx":
+				v = (sin(TAU*(490.0*t-850.0*t*t))*0.52+noise*0.28)*exp(-t*23.0)
+		var fade := minf(1.0,t/0.004)*minf(1.0,(duration-t)/0.045)
+		bytes.encode_s16(i*2,int(tanh(v*1.35)*fade*30000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = bytes
+	return stream
+
+func sweep_beam(origin: Vector2, end: Vector2, tint: Color) -> void:
+	var beam := Node2D.new()
+	fx.add_child(beam)
+	var layers: Array[Line2D] = []
+	for k in range(3):
+		var line := Line2D.new()
+		line.width = [72.0,36.0,13.0][k]
+		line.default_color = [Color(tint.r,tint.g,tint.b,0.18),Color(tint.r,tint.g,tint.b,0.82),Color("#fffce6")][k]
+		line.antialiased = true
+		line.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		line.end_cap_mode = Line2D.LINE_CAP_ROUND
+		beam.add_child(line)
+		layers.append(line)
+	var tw := create_tween()
+	tw.tween_method(func(p: float):
+		for line in layers:
+			line.points = PackedVector2Array([origin,origin.lerp(end,p)])
+	,0.0,1.0,0.38)
+	tw.tween_interval(0.12)
+	tw.tween_property(beam,"modulate:a",0.0,0.34)
+	tw.tween_callback(beam.queue_free)
+
+func burst_cloud(center: Vector2, radius: float) -> void:
+	var cloud := Node2D.new()
+	fx.add_child(cloud)
+	cloud.position = center
+	var flash := Polygon2D.new()
+	var vertices := PackedVector2Array()
+	for i in range(32):
+		vertices.append(Vector2.from_angle(float(i)*TAU/32.0)*(30.0 if i%2 == 0 else 16.0))
+	flash.polygon = vertices
+	flash.color = Color("#fff5c9")
+	cloud.add_child(flash)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(flash,"scale",Vector2(3.0,3.0),0.21)
+	tw.tween_property(flash,"modulate:a",0.0,0.25)
+	tw.chain().tween_callback(flash.queue_free)
+	for i in range(18):
+		var shard := Polygon2D.new()
+		shard.polygon = PackedVector2Array([Vector2(-4,0),Vector2(0,-15),Vector2(5,0),Vector2(0,8)])
+		shard.color = [Color("#fff4a1"),Color("#ffb03d"),Color("#ff7546")][i%3]
+		cloud.add_child(shard)
+		var direction := Vector2.from_angle(float(i)*TAU/18.0+randf()*0.15)
+		shard.rotation = direction.angle()+PI/2.0
+		var fly := create_tween().set_parallel(true)
+		fly.tween_property(shard,"position",direction*radius*randf_range(0.55,1.0),0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		fly.tween_property(shard,"modulate:a",0.0,0.65)
+		fly.tween_property(shard,"scale",Vector2(0.25,0.25),0.65)
+	var cleanup := create_tween()
+	cleanup.tween_interval(0.72)
+	cleanup.tween_callback(cloud.queue_free)
