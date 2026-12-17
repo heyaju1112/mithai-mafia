@@ -1500,30 +1500,35 @@ func draw_mascot() -> void:
 
 func build_splash() -> void:
 	splash = ColorRect.new()
-	splash.color = Color("#9a197d")
+	splash.color = Color.BLACK
 	splash.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(splash)
 	splash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	splash.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation",30)
-	center.add_child(col)
-	var brand := make_label("MITTAI\nCRUSH",150)
-	brand.add_theme_color_override("font_color",Color("#ffe463"))
-	col.add_child(brand)
-	var candy := TextureRect.new()
-	candy.texture = candy_icons[3]
-	candy.custom_minimum_size = Vector2(250,250)
-	candy.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	candy.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	col.add_child(candy)
-	col.add_child(make_label("A world of sweet adventures",40))
-	var tween := create_tween()
-	tween.tween_interval(1.1)
-	tween.tween_property(splash,"modulate:a",0.0,0.4)
-	tween.tween_callback(splash.queue_free)
+	var video := VideoStreamPlayer.new()
+	video.stream = preload("res://assets/video/startup_intro.ogv")
+	video.expand = true
+	video.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	video.volume_db = 0.0 if sound_enabled else -80.0
+	splash.add_child(video)
+	video.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var skip := Button.new()
+	skip.text = "Skip  >"
+	skip.add_theme_font_size_override("font_size",32)
+	splash.add_child(skip)
+	skip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	skip.offset_left = -180
+	skip.offset_right = -30
+	skip.offset_top = 30
+	skip.offset_bottom = 100
+	skip.pressed.connect(finish_intro)
+	video.finished.connect(finish_intro)
+	video.play()
+	get_tree().create_timer(12.0).timeout.connect(finish_intro)
+
+func finish_intro() -> void:
+	if not is_instance_valid(splash) or splash.is_queued_for_deletion():
+		return
+	splash.queue_free()
 
 func configure_objective() -> void:
 	blockers.clear()
