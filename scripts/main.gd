@@ -152,7 +152,7 @@ func _ready() -> void:
 		auth.api_key = str(settings.get_value("firebase", "api_key", ""))
 	rewards.load_state()
 	# Preview QA grant: match the immutable guest ID, not the editable display name.
-	if player.guest_id.begins_with("a0d6f06db2"):
+	if player.guest_id.begins_with("a0d6f06db2") or player.guest_id.begins_with("1426989484"):
 		rewards.grant_qa_boosters()
 	var save := ConfigFile.new()
 	if save.load("user://progress.cfg") == OK:
