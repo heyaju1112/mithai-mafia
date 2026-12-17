@@ -325,14 +325,9 @@ func select_tile(index: int) -> void:
 		await apply_selected_booster(index)
 		return
 	if hammer_armed:
-		if board.cells[index] == Board.INGREDIENT:
-			return
 		hammer_armed = false
-		if rewards.hammer > 0:
-			rewards.hammer -= 1
-			rewards.save_state()
-			var hit: Array[int] = [index]
-			await resolve_hits(hit)
+		armed_booster = "hammer"
+		await apply_selected_booster(index)
 		return
 	if selected == index:
 		selected = -1
@@ -2626,7 +2621,7 @@ func apply_selected_booster(index: int) -> void:
 			blockers.erase(index)
 		# A direct hammer hit removes only its target, not a special's blast.
 		board.specials.erase(index)
-	await resolve_hits(hit)
+	await resolve_hits(hit,-1,false,key == "hammer")
 
 func build_power_pages() -> void:
 	shop_panel = make_power_overlay()
@@ -2924,7 +2919,6 @@ func animate_hammer_strike(index: int) -> void:
 	wind.tween_property(hammer,"rotation",-0.95,0.32).set_trans(Tween.TRANS_SINE)
 	wind.tween_property(hammer,"position",start+Vector2(dimension*0.28,-dimension*0.42),0.32).set_trans(Tween.TRANS_SINE)
 	await wind.finished
-	play_impact("beam_fx")
 	var strike := create_tween().set_parallel(true)
 	strike.tween_property(hammer,"rotation",0.38,0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	strike.tween_property(hammer,"position",center-hammer.size*Vector2(0.40,0.42),0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
