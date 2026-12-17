@@ -1094,6 +1094,7 @@ func build_audio() -> void:
 	sound.volume_db = -9
 	sound.max_polyphony = 5
 	add_child(sound)
+	tones["hammer_smash"] = preload("res://assets/audio/hammer_smash.mp3")
 	tones["match"] = sweet_effect("match", 0.24)
 	tones["combo"] = sweet_effect("combo", 0.47)
 	tones["invalid"] = sweet_effect("invalid", 0.19)
@@ -2928,7 +2929,7 @@ func animate_hammer_strike(index: int) -> void:
 	strike.tween_property(hammer,"rotation",0.38,0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	strike.tween_property(hammer,"position",center-hammer.size*Vector2(0.40,0.42),0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await strike.finished
-	play_impact("boom_fx")
+	play_impact("hammer_smash")
 	power_ring(center,dimension*1.05,Color("#ffe3a0"),0.48)
 	burst_cloud(center,dimension*0.85)
 	var tile := buttons[index]
@@ -2948,7 +2949,6 @@ func animate_hammer_strike(index: int) -> void:
 			line.points = PackedVector2Array([Vector2.ZERO,ray*dimension*0.18,ray.rotated(0.30)*dimension*0.32,ray*dimension*0.48])
 			cracks.add_child(line)
 		await get_tree().create_timer(0.13).timeout
-		play_impact("pop_fx")
 		for k in range(12):
 			var shard := Polygon2D.new()
 			shard.polygon = PackedVector2Array([Vector2(-9,5),Vector2(2,-11),Vector2(10,8)])
