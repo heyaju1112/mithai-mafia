@@ -72,7 +72,8 @@ loader = r"""
 html = root / "index.html"
 text = html.read_text()
 assert "</head>" in text
-html.write_text(text.replace("</head>", '<script src="intro-player.js"></script>\n<script src="engine-loader.js"></script>\n</head>', 1))
+intro_tag = hashlib.sha256((root / "intro-player.js").read_bytes()).hexdigest()[:16]
+html.write_text(text.replace("</head>", f'<script src="intro-player.js?v={intro_tag}"></script>\n<script src="engine-loader.js"></script>\n</head>', 1))
 wasm.unlink()
 print(f"WebAssembly: {len(raw)} bytes -> {len(packed)} compressed bytes in {len(parts)} part(s); round-trip verified")
 PY

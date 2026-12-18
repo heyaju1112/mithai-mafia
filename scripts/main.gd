@@ -1501,34 +1501,36 @@ func draw_mascot() -> void:
 	mascot_canvas.draw_set_transform(Vector2.ZERO)
 
 func build_splash() -> void:
-	splash = ColorRect.new()
-	splash.color = Color.BLACK
-	splash.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(splash)
-	splash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# Browser playback uses the original MP4 instead of software-decoded,
-	# recompressed video. The HTML player requests a tap only when required.
+	# Display the fully initialized home screen before the intro starts.
+	# On web, the DOM video is the only overlay: there is no black Godot
+	# splash to dismiss and no second video or button on browser failure.
+	show_home()
 	if OS.has_feature("web"):
 		var enabled := "true" if sound_enabled else "false"
 		var started = JavaScriptBridge.eval("Boolean(window.MittaiIntro && window.MittaiIntro.start("+enabled+"))",true)
 		if started == true:
 			web_intro_poll = Timer.new()
 			web_intro_poll.wait_time = 0.15
-			splash.add_child(web_intro_poll)
+			web_intro_poll.process_mode = Node.PROCESS_MODE_ALWAYS
+			add_child(web_intro_poll)
 			web_intro_poll.timeout.connect(check_web_intro)
 			web_intro_poll.start()
-			return
-	build_native_intro(OS.has_feature("web"))
+		else:
+			ensure_music()
+		return
+	splash = ColorRect.new()
+	splash.color = Color.BLACK
+	splash.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(splash)
+	splash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	build_native_intro()
 
 func check_web_intro() -> void:
 	var state = JavaScriptBridge.eval("window.MittaiIntro ? window.MittaiIntro.state : 'error'",true)
-	if state == "done":
+	if state == "done" or state == "error" or state == "idle" or state == null:
 		finish_intro()
-	elif state == "error":
-		web_intro_poll.stop()
-		build_native_intro(true)
 
-func build_native_intro(require_tap: bool) -> void:
+func build_native_intro() -> void:
 	var aspect := AspectRatioContainer.new()
 	aspect.ratio = 9.0 / 16.0
 	aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
@@ -1542,26 +1544,7 @@ func build_native_intro(require_tap: bool) -> void:
 	intro_video.volume_db = 0.0 if sound_enabled else -80.0
 	aspect.add_child(intro_video)
 	intro_video.finished.connect(finish_intro)
-	if require_tap:
-		var center := CenterContainer.new()
-		splash.add_child(center)
-		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var start_button := Button.new()
-		start_button.text = "Play intro"
-		decorate_button(start_button)
-		start_button.custom_minimum_size = Vector2(420,105)
-		center.add_child(start_button)
-		start_button.pressed.connect(func():
-			center.queue_free()
-			play_native_intro()
-		)
-	else:
-		play_native_intro()
-
-func play_native_intro() -> void:
-	if is_instance_valid(intro_video):
-		intro_video.play()
-	# Fail open only if playback has actually been attempted.
+	intro_video.play()
 	var watchdog := Timer.new()
 	watchdog.wait_time = 20.0
 	watchdog.one_shot = true
@@ -1570,9 +1553,16 @@ func play_native_intro() -> void:
 	watchdog.start()
 
 func finish_intro() -> void:
-	if not is_instance_valid(splash) or splash.is_queued_for_deletion():
-		return
-	splash.queue_free()
+	# The web game is already revealed by the DOM player. Polling controls
+	# only music; it is no longer needed for the visual transition.
+	if is_instance_valid(web_intro_poll):
+		web_intro_poll.stop()
+		web_intro_poll.queue_free()
+		web_intro_poll = null
+	if is_instance_valid(splash):
+		splash.hide()
+		splash.queue_free()
+		splash = null
 	ensure_music()
 
 func ensure_music() -> void:

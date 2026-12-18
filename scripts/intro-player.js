@@ -1,12 +1,13 @@
-/* Native HTML video: plays the original 720p H.264/AAC intro.
-   Audio begins only when unmuted autoplay is permitted or the player taps. */
+/* Original HD startup movie. Never wait for a user to begin playback.
+   If audible autoplay is blocked, play silently and allow optional unmuting. */
 (() => {
   "use strict";
-  let overlay, video, prompt, stallTimer, startupTimer;
+  let overlay, video, startupTimer, stallTimer, deadlineTimer;
   const api = {
     state: "idle",
     start(soundEnabled) {
       if (api.state !== "idle") return api.state !== "error";
+      api.state = "loading";
       try {
         overlay = document.createElement("div");
         overlay.id = "mittai-intro";
@@ -30,56 +31,68 @@
           width: "100%", height: "100%", position: "absolute", inset: "0",
           objectFit: "contain", background: "#000"
         });
-        prompt = document.createElement("button");
-        prompt.type = "button";
-        prompt.textContent = "Tap to play intro";
-        prompt.setAttribute("aria-label", soundEnabled ? "Play intro with sound" : "Play intro");
-        Object.assign(prompt.style, {
-          display: "none", position: "relative", zIndex: "1",
-          padding: "16px 28px", border: "2px solid #ffe38d", borderRadius: "32px",
-          background: "linear-gradient(#f660aa,#ae185b)", color: "#fff",
-          font: "bold 18px system-ui,sans-serif", cursor: "pointer",
-          boxShadow: "0 6px 24px #0009", touchAction: "manipulation"
-        });
-        overlay.append(video, prompt);
+        overlay.append(video);
         document.body.append(overlay);
-        api.state = "loading";
-        const play = () => {
-          if (api.state === "done" || api.state === "error") return;
-          api.state = "loading";
-          prompt.style.display = "none";
-          clearTimeout(startupTimer);
-          startupTimer = setTimeout(() => finish("error"), 25000);
-          video.play().catch(error => {
-            if (api.state === "done" || api.state === "error") return;
-            clearTimeout(startupTimer);
-            if (error.name === "NotAllowedError") {
-              api.state = "gesture";
-              prompt.style.display = "block";
-              prompt.focus({preventScroll:true});
-            } else {
+
+        // Never let failed media or a missing ended event leave a black
+        // overlay over the game. These deadlines are independent of Godot.
+        deadlineTimer = setTimeout(() => finish("done"), 30000);
+        startupTimer = setTimeout(() => finish("done"), 12000);
+        const active = () => api.state === "loading" || api.state === "playing";
+        async function autoplay() {
+          try {
+            await video.play();
+          } catch (error) {
+            if (!active()) return;
+            if (error.name !== "NotAllowedError" || video.muted) {
               finish("error");
+              return;
+            }
+            // Audible autoplay was blocked. Muted autoplay must never
+            // render a prompt or delay access to the game.
+            video.muted = true;
+            video.defaultMuted = true;
+            video.setAttribute("muted", "");
+            try { await video.play(); }
+            catch (_) { finish("error"); }
+          }
+        }
+        // Optional and invisible, never a required playback action.
+        if (soundEnabled) {
+          overlay.addEventListener("pointerdown", () => {
+            if (active() && video.muted) {
+              video.muted = false;
+              video.defaultMuted = false;
+              video.removeAttribute("muted");
+              video.play().catch(() => {
+                if (active()) { video.muted = true; video.play().catch(() => finish("error")); }
+              });
             }
           });
-        };
-        prompt.addEventListener("click", play);
+        }
         video.addEventListener("playing", () => {
+          if (!active()) return;
           clearTimeout(startupTimer);
           api.state = "playing";
-          prompt.style.display = "none";
           clearInterval(stallTimer);
           let last = video.currentTime;
           let stagnant = 0;
           stallTimer = setInterval(() => {
-            if (document.hidden) { stagnant = 0; return; }
+            if (!active()) return;
+            if (video.ended || (Number.isFinite(video.duration) &&
+                video.currentTime >= video.duration - 0.05)) {
+              finish("done");
+              return;
+            }
+            if (document.hidden) { stagnant = 0; last = video.currentTime; return; }
             if (video.currentTime > last + 0.01) stagnant = 0;
-            else if (++stagnant >= 15) finish("error");
+            else if (++stagnant >= 5) { finish("error"); return; }
             last = video.currentTime;
           }, 1000);
         });
         video.addEventListener("ended", () => finish("done"), {once: true});
         video.addEventListener("error", () => finish("error"), {once: true});
-        play();
+        autoplay();
         return true;
       } catch (_) {
         finish("error");
@@ -88,13 +101,19 @@
     }
   };
   function finish(state) {
-    clearTimeout(startupTimer);
-    clearInterval(stallTimer);
+    if (api.state === "done" || api.state === "error") return;
+    // Reveal the already rendered game before attempting media cleanup.
     api.state = state;
-    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-    if (overlay) overlay.remove();
-    const canvas = document.querySelector("canvas");
-    if (canvas) canvas.focus({preventScroll:true});
+    if (overlay) { overlay.style.display = "none"; overlay.remove(); }
+    clearTimeout(startupTimer);
+    clearTimeout(deadlineTimer);
+    clearInterval(stallTimer);
+    if (video) {
+      try { video.pause(); video.removeAttribute("src"); video.load(); }
+      catch (_) { /* The overlay has already been removed. */ }
+    }
+    overlay = null;
+    video = null;
   }
   window.MittaiIntro = api;
 })();
