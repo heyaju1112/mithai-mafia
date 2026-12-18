@@ -30,6 +30,8 @@ var mascot_canvas: Control
 var sparkle_canvas: Control
 var world_time := 0.0
 var splash: ColorRect
+var intro_video: VideoStreamPlayer
+var web_intro_poll: Timer
 var hud_canvases: Array[Control] = []
 var board = Board.new()
 var fx: Control
@@ -696,6 +698,7 @@ func show_home() -> void:
 func open_level(n: int) -> void:
 	if n > highest or not can_play():
 		return
+	ensure_music()
 	level = n
 	map_panel.hide()
 	home_panel.hide()
@@ -1112,8 +1115,7 @@ func build_audio() -> void:
 	music.volume_db = -18
 	add_child(music)
 	music.stream = make_music()
-	if sound_enabled:
-		music.play()
+	# Start music only after the startup intro has finished.
 
 func sweet_effect(kind: String, duration: float) -> AudioStreamWAV:
 	var rate := 22050
@@ -1504,31 +1506,78 @@ func build_splash() -> void:
 	splash.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(splash)
 	splash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var video := VideoStreamPlayer.new()
-	video.stream = preload("res://assets/video/startup_intro.ogv")
-	video.expand = true
-	video.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	video.volume_db = 0.0 if sound_enabled else -80.0
-	splash.add_child(video)
-	video.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var skip := Button.new()
-	skip.text = "Skip  >"
-	skip.add_theme_font_size_override("font_size",32)
-	splash.add_child(skip)
-	skip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	skip.offset_left = -180
-	skip.offset_right = -30
-	skip.offset_top = 30
-	skip.offset_bottom = 100
-	skip.pressed.connect(finish_intro)
-	video.finished.connect(finish_intro)
-	video.play()
-	get_tree().create_timer(12.0).timeout.connect(finish_intro)
+	# Browser playback uses the original MP4 instead of software-decoded,
+	# recompressed video. The HTML player requests a tap only when required.
+	if OS.has_feature("web"):
+		var enabled := "true" if sound_enabled else "false"
+		var started = JavaScriptBridge.eval("Boolean(window.MittaiIntro && window.MittaiIntro.start("+enabled+"))",true)
+		if started == true:
+			web_intro_poll = Timer.new()
+			web_intro_poll.wait_time = 0.15
+			splash.add_child(web_intro_poll)
+			web_intro_poll.timeout.connect(check_web_intro)
+			web_intro_poll.start()
+			return
+	build_native_intro(OS.has_feature("web"))
+
+func check_web_intro() -> void:
+	var state = JavaScriptBridge.eval("window.MittaiIntro ? window.MittaiIntro.state : 'error'",true)
+	if state == "done":
+		finish_intro()
+	elif state == "error":
+		web_intro_poll.stop()
+		build_native_intro(true)
+
+func build_native_intro(require_tap: bool) -> void:
+	var aspect := AspectRatioContainer.new()
+	aspect.ratio = 9.0 / 16.0
+	aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	aspect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	splash.add_child(aspect)
+	aspect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	intro_video = VideoStreamPlayer.new()
+	intro_video.stream = preload("res://assets/video/startup_intro.ogv")
+	intro_video.expand = true
+	intro_video.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro_video.volume_db = 0.0 if sound_enabled else -80.0
+	aspect.add_child(intro_video)
+	intro_video.finished.connect(finish_intro)
+	if require_tap:
+		var center := CenterContainer.new()
+		splash.add_child(center)
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var start_button := Button.new()
+		start_button.text = "Play intro"
+		decorate_button(start_button)
+		start_button.custom_minimum_size = Vector2(420,105)
+		center.add_child(start_button)
+		start_button.pressed.connect(func():
+			center.queue_free()
+			play_native_intro()
+		)
+	else:
+		play_native_intro()
+
+func play_native_intro() -> void:
+	if is_instance_valid(intro_video):
+		intro_video.play()
+	# Fail open only if playback has actually been attempted.
+	var watchdog := Timer.new()
+	watchdog.wait_time = 20.0
+	watchdog.one_shot = true
+	splash.add_child(watchdog)
+	watchdog.timeout.connect(finish_intro)
+	watchdog.start()
 
 func finish_intro() -> void:
 	if not is_instance_valid(splash) or splash.is_queued_for_deletion():
 		return
 	splash.queue_free()
+	ensure_music()
+
+func ensure_music() -> void:
+	if sound_enabled and is_instance_valid(music) and not music.playing:
+		music.play()
 
 func configure_objective() -> void:
 	blockers.clear()
@@ -1666,7 +1715,7 @@ func glossy_style(kind: String, pressed: bool) -> StyleBoxTexture:
 		"purple": colors = ["#efa2ff","#bf40e6","#7d0baf","#450573"]
 		"muted": colors = ["#c2a0cc","#976d9f","#6d497d","#4b3458"]
 	var shift := 4 if pressed else 0
-	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="120" viewBox="0 0 420 120"><defs><linearGradient id="gold" x1="0%" y1="0%" x2="0%" y2="100%"><stop stop-color="#fffac4"/><stop offset=".22" stop-color="#f9bd20"/><stop offset=".53" stop-color="#fff0a1"/><stop offset=".8" stop-color="#db8810"/><stop offset="1" stop-color="#fff5bb"/></linearGradient><linearGradient id="face" x1="0%" y1="0%" x2="0%" y2="100%"><stop stop-color="%s"/><stop offset=".26" stop-color="%s"/><stop offset=".55" stop-color="%s"/><stop offset="1" stop-color="%s"/></linearGradient><linearGradient id="shine" x1="0%" y1="0%" x2="0%" y2="100%"><stop stop-color="white" stop-opacity=".8"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient></defs><rect x="3" y="9" width="414" height="108" rx="52" fill="#4a104c" opacity=".55"/><g transform="translate(0 %d)"><rect x="4" y="3" width="412" height="106" rx="51" fill="url(#gold)" stroke="#ad630b" stroke-width="2"/><rect x="12" y="11" width="396" height="89" rx="44" fill="url(#face)" stroke="#fff0aa" stroke-width="2"/><rect x="26" y="16" width="368" height="35" rx="17" fill="url(#shine)" opacity=".63"/><ellipse cx="46" cy="25" rx="19" ry="6" fill="white" opacity=".8"/><path d="M35 88Q210 104 384 88" stroke="#ffb6d0" stroke-width="3" fill="none" opacity=".55"/></g></svg>' % [colors[0],colors[1],colors[2],colors[3],shift]
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="120" viewBox="0 0 420 120"><defs><linearGradient id="gold" x1="0%%" y1="0%%" x2="0%%" y2="100%%"><stop stop-color="#fffac4"/><stop offset=".22" stop-color="#f9bd20"/><stop offset=".53" stop-color="#fff0a1"/><stop offset=".8" stop-color="#db8810"/><stop offset="1" stop-color="#fff5bb"/></linearGradient><linearGradient id="face" x1="0%%" y1="0%%" x2="0%%" y2="100%%"><stop stop-color="%s"/><stop offset=".26" stop-color="%s"/><stop offset=".55" stop-color="%s"/><stop offset="1" stop-color="%s"/></linearGradient><linearGradient id="shine" x1="0%%" y1="0%%" x2="0%%" y2="100%%"><stop stop-color="white" stop-opacity=".8"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient></defs><rect x="3" y="9" width="414" height="108" rx="52" fill="#4a104c" opacity=".55"/><g transform="translate(0 %d)"><rect x="4" y="3" width="412" height="106" rx="51" fill="url(#gold)" stroke="#ad630b" stroke-width="2"/><rect x="12" y="11" width="396" height="89" rx="44" fill="url(#face)" stroke="#fff0aa" stroke-width="2"/><rect x="26" y="16" width="368" height="35" rx="17" fill="url(#shine)" opacity=".63"/><ellipse cx="46" cy="25" rx="19" ry="6" fill="white" opacity=".8"/><path d="M35 88Q210 104 384 88" stroke="#ffb6d0" stroke-width="3" fill="none" opacity=".55"/></g></svg>' % [colors[0],colors[1],colors[2],colors[3],shift]
 	var img := Image.new()
 	img.load_svg_from_string(svg)
 	var style := StyleBoxTexture.new()

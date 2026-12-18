@@ -18,6 +18,8 @@ if grep -E 'SCRIPT ERROR|Parse Error' "$tmp/import.log"; then exit 1; fi
 "$godot" --headless --path . --export-release Web build/web/index.html
 test -s build/web/index.html
 test -s build/web/index.wasm
+cp assets/video/startup-intro.mp4 build/web/startup-intro.mp4
+cp scripts/intro-player.js build/web/intro-player.js
 
 # Store compressed engine bytes in bounded, content-versioned static assets.
 python3 - <<'PY'
@@ -70,7 +72,7 @@ loader = r"""
 html = root / "index.html"
 text = html.read_text()
 assert "</head>" in text
-html.write_text(text.replace("</head>", '<script src="engine-loader.js"></script>\n</head>', 1))
+html.write_text(text.replace("</head>", '<script src="intro-player.js"></script>\n<script src="engine-loader.js"></script>\n</head>', 1))
 wasm.unlink()
 print(f"WebAssembly: {len(raw)} bytes -> {len(packed)} compressed bytes in {len(parts)} part(s); round-trip verified")
 PY
