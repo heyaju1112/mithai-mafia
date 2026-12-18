@@ -15,7 +15,8 @@ unzip -q "$tmp/templates.zip" 'templates/web_nothreads_release.zip' -d "$tmp"
 cp "$tmp/templates/web_nothreads_release.zip" "$HOME/.local/share/godot/export_templates/4.3.stable/"
 "$godot" --headless --editor --path . --import 2>&1 | tee "$tmp/import.log"
 if grep -E 'SCRIPT ERROR|Parse Error' "$tmp/import.log"; then exit 1; fi
-"$godot" --headless --path . --export-release Web build/web/index.html
+"$godot" --headless --path . --export-release Web build/web/index.html 2>&1 | tee "$tmp/export.log"
+if grep -F 'Storing File: res://assets/video/startup_intro.ogv' "$tmp/export.log"; then echo "Native intro unexpectedly included in web export"; exit 1; fi
 test -s build/web/index.html
 test -s build/web/index.wasm
 cp assets/video/startup-intro.mp4 build/web/startup-intro.mp4
@@ -73,7 +74,14 @@ html = root / "index.html"
 text = html.read_text()
 assert "</head>" in text
 intro_tag = hashlib.sha256((root / "intro-player.js").read_bytes()).hexdigest()[:16]
-html.write_text(text.replace("</head>", f'<script src="intro-player.js?v={intro_tag}"></script>\n<script src="engine-loader.js"></script>\n</head>', 1))
+text = text.replace("</head>", f'<script src="intro-player.js?v={intro_tag}"></script>\n<script src="engine-loader.js"></script>\n</head>', 1)
+# Begin video playback before downloading/initializing the Godot engine.
+import re
+text, starts = re.subn(r'(<body\b[^>]*>)', r'\1<script>window.MittaiIntro && window.MittaiIntro.startEarly();</script>', text, count=1, flags=re.IGNORECASE)
+assert starts == 1, "Missing web shell body"
+html.write_text(text)
+# Guard against accidentally downloading the separate native intro in the web PCK.
+print(f"Web game pack: {(root / 'index.pck').stat().st_size} bytes; native intro excluded")
 wasm.unlink()
 print(f"WebAssembly: {len(raw)} bytes -> {len(packed)} compressed bytes in {len(parts)} part(s); round-trip verified")
 PY

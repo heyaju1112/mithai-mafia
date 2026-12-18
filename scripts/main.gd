@@ -1501,13 +1501,12 @@ func draw_mascot() -> void:
 	mascot_canvas.draw_set_transform(Vector2.ZERO)
 
 func build_splash() -> void:
-	# Display the fully initialized home screen before the intro starts.
-	# On web, the DOM video is the only overlay: there is no black Godot
-	# splash to dismiss and no second video or button on browser failure.
+	# The web intro starts in the HTML shell while Godot loads. The game
+	# only reports that its home screen is ready; native builds play locally.
 	show_home()
 	if OS.has_feature("web"):
 		var enabled := "true" if sound_enabled else "false"
-		var started = JavaScriptBridge.eval("Boolean(window.MittaiIntro && window.MittaiIntro.start("+enabled+"))",true)
+		var started = JavaScriptBridge.eval("Boolean(window.MittaiIntro && window.MittaiIntro.connectGame("+enabled+"))",true)
 		if started == true:
 			web_intro_poll = Timer.new()
 			web_intro_poll.wait_time = 0.15
@@ -1538,7 +1537,7 @@ func build_native_intro() -> void:
 	splash.add_child(aspect)
 	aspect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	intro_video = VideoStreamPlayer.new()
-	intro_video.stream = preload("res://assets/video/startup_intro.ogv")
+	intro_video.stream = load("res://assets/video/startup_intro.ogv") as VideoStream
 	intro_video.expand = true
 	intro_video.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	intro_video.volume_db = 0.0 if sound_enabled else -80.0
@@ -1746,6 +1745,9 @@ func toggle_sound() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio","enabled",sound_enabled)
 	cfg.save("user://audio.cfg")
+	if OS.has_feature("web"):
+		var enabled := "true" if sound_enabled else "false"
+		JavaScriptBridge.eval("window.MittaiIntro && window.MittaiIntro.setSoundEnabled("+enabled+")",true)
 	if sound_enabled:
 		music.play()
 	else:
