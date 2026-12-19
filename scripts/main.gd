@@ -146,7 +146,18 @@ var timeline_tween: Tween
 var profile_from_game := false
 var hint: Label
 
+# The lightweight native launch scene owns the intro; prepare the game behind it.
+signal startup_prepared
+var startup_managed := false
+var startup_initialized := false
+var startup_audio_thread: Thread
+var startup_art_thread: Thread
+
 func _ready() -> void:
+	if startup_managed:
+		set_process(false)
+		set_process_input(false)
+		build_audio()
 	player.load_state()
 	add_child(auth)
 	var settings := ConfigFile.new()
@@ -164,18 +175,30 @@ func _ready() -> void:
 	level_best_scores = save.get_value("progress","best_scores",{})
 	level = highest
 	load_premium_art()
+	if startup_managed:
+		await get_tree().process_frame
 	build_icons()
+	if startup_managed:
+		await get_tree().process_frame
 	for index in [0,1,2,3,4,5,11]:
 		candy_icons[index] = premium["sweet_%d" % index]
-	for art in range(candy_icons.size()):
-		candy_icons[art] = polish_sweet(candy_icons[art])
+	if startup_managed:
+		await polish_startup_candies()
+	else:
+		for art in range(candy_icons.size()):
+			candy_icons[art] = polish_sweet(candy_icons[art])
 	build_ingredient_icon()
 	build_booster_icons()
+	if startup_managed:
+		await get_tree().process_frame
 	booster_icons["Hammer"] = premium["hammer"]
 	booster_icons["Shuffle"] = premium["shuffle"]
 	booster_icons["Rocket"] = make_power_art(0,Board.ROW)
 	booster_icons["Rainbow"] = make_power_art(0,Board.RAINBOW)
-	build_audio()
+	if startup_managed:
+		await get_tree().process_frame
+	if not startup_managed:
+		build_audio()
 	var scenery := art_rect(premium["backdrop"])
 	add_child(scenery)
 	scenery.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -230,10 +253,16 @@ func _ready() -> void:
 	result_dialog.title = "Mittai Crush"
 	add_child(result_dialog)
 	build_home()
+	if startup_managed:
+		await get_tree().process_frame
 	build_account()
 	build_profile()
+	if startup_managed:
+		await get_tree().process_frame
 	build_map()
 	build_spin()
+	if startup_managed:
+		await get_tree().process_frame
 	build_power_pages()
 	build_celebration()
 	build_game_settings()
@@ -252,7 +281,26 @@ func _ready() -> void:
 	update_rewards()
 	game_panel.hide()
 	set_process_input(false)
-	build_splash()
+	if startup_managed:
+		# The worker is allowed to finish while the video keeps playing.
+		if startup_audio_thread != null:
+			while startup_audio_thread.is_alive():
+				await get_tree().process_frame
+			var prepared_audio: Dictionary = startup_audio_thread.wait_to_finish()
+			startup_audio_thread = null
+			install_generated_audio(prepared_audio)
+		show_home()
+		startup_initialized = true
+		startup_prepared.emit()
+	else:
+		build_splash()
+
+func _exit_tree() -> void:
+	# A cold start may be interrupted by Android closing the activity.
+	if startup_audio_thread != null and startup_audio_thread.is_started():
+		startup_audio_thread.wait_to_finish()
+	if startup_art_thread != null and startup_art_thread.is_started():
+		startup_art_thread.wait_to_finish()
 
 func make_label(value: String, font_size: int) -> Label:
 	var label := Label.new()
@@ -1093,19 +1141,6 @@ func build_audio() -> void:
 	sound.max_polyphony = 5
 	add_child(sound)
 	tones["hammer_smash"] = preload("res://assets/audio/hammer_smash.mp3")
-	tones["match"] = sweet_effect("match", 0.24)
-	tones["combo"] = sweet_effect("combo", 0.47)
-	tones["invalid"] = sweet_effect("invalid", 0.19)
-	tones["win"] = sweet_effect("win", 1.25)
-	tones["blast"] = sweet_effect("blast", 0.48)
-	tones["stripe"] = sweet_effect("stripe", 0.36)
-	tones["rainbow"] = sweet_effect("rainbow", 0.85)
-	tones["power"] = sweet_effect("power", 0.52)
-	tones["swap"] = sweet_effect("swap", 0.13)
-	tones["fall"] = sweet_effect("fall", 0.15)
-	tones["lose"] = sweet_effect("lose", 0.72)
-	for key in ["charge_fx","zap_fx","beam_fx","boom_fx","pop_fx"]:
-		tones[key] = make_impact_audio(key)
 	for i in range(8):
 		var voice := AudioStreamPlayer.new()
 		voice.volume_db = -5.0
@@ -1114,8 +1149,30 @@ func build_audio() -> void:
 	music = AudioStreamPlayer.new()
 	music.volume_db = -18
 	add_child(music)
-	music.stream = make_music()
-	# Start music only after the startup intro has finished.
+	# Synthesis only creates independent audio resources. No scene or GPU
+	# objects are accessed by the worker, so playback is free to continue.
+	if startup_managed:
+		startup_audio_thread = Thread.new()
+		if startup_audio_thread.start(generate_startup_audio, Thread.PRIORITY_LOW) == OK:
+			return
+		startup_audio_thread = null
+	install_generated_audio(generate_startup_audio())
+
+func generate_startup_audio() -> Dictionary:
+	var generated := {}
+	var effects := {"match":0.24,"combo":0.47,"invalid":0.19,"win":1.25,"blast":0.48,"stripe":0.36,"rainbow":0.85,"power":0.52,"swap":0.13,"fall":0.15,"lose":0.72}
+	for key in effects:
+		generated[key] = sweet_effect(key, effects[key])
+	for key in ["charge_fx","zap_fx","beam_fx","boom_fx","pop_fx"]:
+		generated[key] = make_impact_audio(key)
+	generated["_music"] = make_music()
+	return generated
+
+func install_generated_audio(generated: Dictionary) -> void:
+	music.stream = generated["_music"]
+	generated.erase("_music")
+	tones.merge(generated, true)
+	# The launch scene starts game music only after the intro ends.
 
 func sweet_effect(kind: String, duration: float) -> AudioStreamWAV:
 	var rate := 22050
@@ -1921,7 +1978,35 @@ func spawn_confetti(card: Control) -> void:
 
 # Strong specular highlights are baked once, not recalculated during play.
 func polish_sweet(texture: Texture2D) -> Texture2D:
-	var img := texture.get_image()
+	return ImageTexture.create_from_image(polish_sweet_image(texture.get_image()))
+
+func polish_startup_candies() -> void:
+	# GPU texture readback and creation stay on the main thread; work only on
+	# private CPU images in the worker to avoid stalling video rendering.
+	var images: Array[Image] = []
+	for texture in candy_icons:
+		images.append(texture.get_image())
+	startup_art_thread = Thread.new()
+	if startup_art_thread.start(polish_startup_images.bind(images), Thread.PRIORITY_LOW) == OK:
+		while startup_art_thread.is_alive():
+			await get_tree().process_frame
+		images = startup_art_thread.wait_to_finish()
+		startup_art_thread = null
+	else:
+		startup_art_thread = null
+		for i in range(images.size()):
+			images[i] = polish_sweet_image(images[i])
+			await get_tree().process_frame
+	for i in range(images.size()):
+		candy_icons[i] = ImageTexture.create_from_image(images[i])
+		await get_tree().process_frame
+
+func polish_startup_images(images: Array[Image]) -> Array[Image]:
+	for i in range(images.size()):
+		images[i] = polish_sweet_image(images[i])
+	return images
+
+func polish_sweet_image(img: Image) -> Image:
 	if img.is_compressed():
 		img.decompress()
 	var w := img.get_width()
@@ -1939,7 +2024,7 @@ func polish_sweet(texture: Texture2D) -> Texture2D:
 			p = hsv.lerp(Color(1.0,0.98,0.94,alpha),0.84*exp(-shine*2.0))
 			p = p.lerp(Color(1.0,0.86,0.71,alpha),0.32*exp(-rim*2.0))
 			img.set_pixel(x,y,p)
-	return ImageTexture.create_from_image(img)
+	return img
 
 func draw_sweet_glints() -> void:
 	if not is_instance_valid(game_panel) or not game_panel.is_visible_in_tree() or busy or ended:
