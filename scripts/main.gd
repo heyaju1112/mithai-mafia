@@ -1518,7 +1518,7 @@ func build_splash() -> void:
 			ensure_music()
 		return
 	splash = ColorRect.new()
-	splash.color = Color.BLACK
+	splash.color = Color("#451f54")
 	splash.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(splash)
 	splash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1544,12 +1544,65 @@ func build_native_intro() -> void:
 	aspect.add_child(intro_video)
 	intro_video.finished.connect(finish_intro)
 	intro_video.play()
+	build_intro_edge_fill()
 	var watchdog := Timer.new()
 	watchdog.wait_time = 20.0
 	watchdog.one_shot = true
 	splash.add_child(watchdog)
 	watchdog.timeout.connect(finish_intro)
 	watchdog.start()
+
+# Use the same decoded video frame for a seamless edge extension on tall phones.
+# The original video stays in its 9:16 frame, so the title is never cropped.
+func build_intro_edge_fill() -> void:
+	var backdrop := TextureRect.new()
+	backdrop.name = "IntroEdgeFill"
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_SCALE
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.texture = intro_video.get_video_texture()
+	splash.add_child(backdrop)
+	splash.move_child(backdrop, 0)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shader := Shader.new()
+	shader.code = """
+shader_type canvas_item;
+uniform vec2 screen_size = vec2(1080.0, 1920.0);
+void fragment() {
+	float screen_aspect = screen_size.x / max(screen_size.y, 1.0);
+	float video_aspect = 9.0 / 16.0;
+	vec2 fit = vec2(min(1.0, video_aspect / screen_aspect),
+		min(1.0, screen_aspect / video_aspect));
+	vec2 source_uv = (UV - 0.5) / fit + 0.5;
+	vec2 edge_distance = max(-source_uv, source_uv - 1.0);
+	float outside = max(edge_distance.x, edge_distance.y);
+	vec2 mirrored = 1.0 - abs(mod(source_uv, 2.0) - 1.0);
+	vec3 original = texture(TEXTURE, mirrored).rgb;
+	float blend = smoothstep(0.0, 0.075, outside);
+	vec3 result = original;
+	if (outside > 0.0) {
+		vec2 step_uv = vec2(0.025, 0.016) * blend;
+		vec3 blurred = original * 4.0;
+		blurred += texture(TEXTURE, clamp(mirrored + vec2(step_uv.x, 0.0), 0.0, 1.0)).rgb * 2.0;
+		blurred += texture(TEXTURE, clamp(mirrored - vec2(step_uv.x, 0.0), 0.0, 1.0)).rgb * 2.0;
+		blurred += texture(TEXTURE, clamp(mirrored + vec2(0.0, step_uv.y), 0.0, 1.0)).rgb * 2.0;
+		blurred += texture(TEXTURE, clamp(mirrored - vec2(0.0, step_uv.y), 0.0, 1.0)).rgb * 2.0;
+		blurred += texture(TEXTURE, clamp(mirrored + step_uv, 0.0, 1.0)).rgb;
+		blurred += texture(TEXTURE, clamp(mirrored - step_uv, 0.0, 1.0)).rgb;
+		blurred += texture(TEXTURE, clamp(mirrored + vec2(step_uv.x, -step_uv.y), 0.0, 1.0)).rgb;
+		blurred += texture(TEXTURE, clamp(mirrored + vec2(-step_uv.x, step_uv.y), 0.0, 1.0)).rgb;
+		result = mix(original, blurred / 16.0, blend);
+	}
+	COLOR = vec4(result, 1.0);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	backdrop.material = mat
+	var update_fill := func() -> void:
+		mat.set_shader_parameter("screen_size", backdrop.size)
+	backdrop.resized.connect(update_fill)
+	update_fill.call()
 
 func finish_intro() -> void:
 	# The web game is already revealed by the DOM player. Polling controls
