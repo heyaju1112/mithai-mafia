@@ -5,7 +5,7 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
 import { defineString } from "firebase-functions/params";
 import { randomBytes } from "node:crypto";
-import { verifyCallback, settleStep, COINS, REQUIRED } from "./ssv.mjs";
+import { verifyCallback, settleStep, COINS, REQUIRED, validWinReward } from "./ssv.mjs";
 
 initializeApp();
 const db = getFirestore();
@@ -19,7 +19,7 @@ function uidOf(request) {
 }
 function statusOf(session, coins) {
   return { sessionId: session.id, completedSteps: session.steps, verifiedCount: session.steps.length,
-    required: REQUIRED, claimed: session.claimed, bonusCoins: session.claimed ? COINS : 0, coins };
+    required: REQUIRED, claimed: session.claimed, baseCoins: session.baseCoins ?? COINS, bonusCoins: session.claimed ? (session.baseCoins ?? COINS) : 0, coins };
 }
 export const startVictoryAdBundle = onCall(options, async (request) => {
   const uid = uidOf(request);
@@ -34,19 +34,19 @@ export const startVictoryAdBundle = onCall(options, async (request) => {
   return db.runTransaction(async t => {
     const [winSnap, playerSnap] = await t.getAll(winRef, playerRef);
     const win = winSnap.data();
-    if (!playerSnap.exists || !win?.eligible || win.baseCoins !== COINS) {
+    if (!playerSnap.exists || !validWinReward(win)) {
       throw new HttpsError("failed-precondition", "No server-confirmed victory.");
     }
     if (win.bonusSession) {
       const s = await t.get(db.collection("rewardAdSessions").doc(win.bonusSession));
-      if (!s.exists || s.data().uid !== uid) throw new HttpsError("internal", "Invalid session.");
+      if (!s.exists || s.data().uid !== uid || (s.data().baseCoins ?? COINS) !== win.baseCoins) throw new HttpsError("internal", "Invalid session.");
       if (!s.data().claimed && s.data().expiresAt < Date.now()) throw new HttpsError("failed-precondition", "Reward session expired.");
       return statusOf(s.data(), playerSnap.data().coins);
     }
     if (win.bonusGranted) throw new HttpsError("already-exists", "Bonus already claimed.");
     const id = randomBytes(24).toString("hex");
     const createdAt = Date.now();
-    const session = { id, uid, winId, adUnit, createdAt, expiresAt: createdAt + 24 * 60 * 60 * 1000,
+    const session = { id, uid, winId, adUnit, baseCoins: win.baseCoins, createdAt, expiresAt: createdAt + 24 * 60 * 60 * 1000,
       steps: [], claimed: false };
     t.create(db.collection("rewardAdSessions").doc(id), session);
     t.update(winRef, { bonusSession: id });
@@ -87,10 +87,10 @@ export const admobRewardCallback = onRequest(options, async (req, res) => {
       t.create(eventRef, { sessionId: session.id, step: event.step, timestamp: event.timestamp,
         applied: !outcome.duplicate, createdAt: FieldValue.serverTimestamp() });
       if (!outcome.duplicate) {
-        t.update(sessionRef, { steps: outcome.steps, claimed: outcome.awarded === COINS });
-        if (outcome.awarded === COINS) {
-          t.update(winRef, { bonusGranted: true, bonusCoins: COINS });
-          t.update(playerRef, { coins: FieldValue.increment(COINS) });
+        t.update(sessionRef, { steps: outcome.steps, claimed: outcome.awarded > 0 });
+        if (outcome.awarded > 0) {
+          t.update(winRef, { bonusGranted: true, bonusCoins: outcome.awarded });
+          t.update(playerRef, { coins: FieldValue.increment(outcome.awarded) });
         }
       }
     });

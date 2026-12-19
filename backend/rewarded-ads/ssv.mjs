@@ -1,6 +1,13 @@
 import { verify, createPublicKey } from "node:crypto";
 
-export const COINS = 50;
+export const COINS = 50; // Legacy one-star default.
+export const STAR_COINS = Object.freeze([50, 75, 100]);
+export function validWinReward(win) {
+  if (!win?.eligible || !STAR_COINS.includes(win.baseCoins)) return false;
+  // Older server receipts have no star field and were always worth 50.
+  if (win.stars === undefined) return win.baseCoins === COINS;
+  return Number.isInteger(win.stars) && win.stars >= 1 && win.stars <= 3 && STAR_COINS[win.stars - 1] === win.baseCoins;
+}
 export const REQUIRED = 3;
 const KEYS = "https://www.gstatic.com/admob/reward/verifier-keys.json";
 let knownKeys = new Map();
@@ -61,7 +68,7 @@ export async function verifyCallback(originalUrl, getKey = googleKey) {
 
 /** Only a verified callback can reach this pure server-side accounting function. */
 export function settleStep(session, event, win, now = Date.now()) {
-  if (!session || !win || !win.eligible || win.baseCoins !== COINS ||
+  if (!session || !validWinReward(win) || (session.baseCoins ?? COINS) !== win.baseCoins ||
       session.uid !== event.uid || session.adUnit !== event.adUnit ||
       event.rewardAmount !== "1" || event.rewardItem !== "ad_credit" ||
       event.timestamp < session.createdAt - 60_000 || event.timestamp > session.expiresAt ||
@@ -73,5 +80,5 @@ export function settleStep(session, event, win, now = Date.now()) {
     return { duplicate: true, steps: [...steps].sort(), awarded: 0 };
   }
   steps.add(event.step);
-  return { duplicate: false, steps: [...steps].sort(), awarded: steps.size === REQUIRED ? COINS : 0 };
+  return { duplicate: false, steps: [...steps].sort(), awarded: steps.size === REQUIRED ? win.baseCoins : 0 };
 }

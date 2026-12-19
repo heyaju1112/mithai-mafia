@@ -5,8 +5,8 @@ production ad unit, persistent authenticated guest accounts, and trusted cloud w
 Do not use the test client's local coin balance as a production wallet.
 
 ## Live flow
-1. A trusted game service grants the 50 base coins in a Firestore transaction and writes
-   `players/{uid}/wins/{winId}` with `eligible: true, baseCoins: 50, bonusGranted: false`.
+1. A trusted game service grants the star-based 50/75/100 base coins in a Firestore transaction and writes
+   `players/{uid}/wins/{winId}` with `eligible: true, stars: 1|2|3, baseCoins: 50|75|100, bonusGranted: false`, matching the trusted star rating.
    Never expose a client-writeable win receipt.
 2. The authenticated client calls `startVictoryAdBundle({winId})`. The returned opaque
    session is specific to that player and win; set the SDK SSV user ID to the Firebase UID
@@ -19,7 +19,7 @@ Do not use the test client's local coin balance as a production wallet.
    `ADMOB_REWARDED_UNIT_NUMERIC_ID` to the unit's numeric suffix; no test ID allowed.
 5. The callback verifies Google's ECDSA signature, checks unit, UID, session, step and
    timestamp against server records, and atomically deduplicates the global transaction ID.
-   Only three distinct verified steps earn the 50 extra coins. Delayed callbacks can arrive
+   Only three distinct verified steps earn exactly the server-confirmed base amount again. Delayed callbacks can arrive
    out of order. No client callback changes the live server wallet.
 6. Poll/call `getVictoryAdBundle({sessionId})` as the same authenticated user to obtain the
    server-confirmed progress and balance. A production client must display pending until

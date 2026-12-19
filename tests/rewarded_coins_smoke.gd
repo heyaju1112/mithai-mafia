@@ -23,5 +23,17 @@ func _initialize() -> void:
 	assert(not r.record_win_bonus_ad(first, 1))
 	assert(r.record_win_bonus_ad(r.win_reward_serial, 1))
 	assert(r.coins == 150 and not r.win_bonus_claimed)
+	for stars in range(1,4):
+		var rated := InMemoryRewards.new()
+		var base: int = [50,75,100][stars-1]
+		rated.grant_win(stars)
+		assert(rated.coins == base and rated.win_base_coins == base)
+		var serial := rated.win_reward_serial
+		for step in [1,2,3]:
+			assert(rated.record_win_bonus_ad(serial,step))
+			assert(rated.coins == (base*2 if step==3 else base))
+			assert(not rated.record_win_bonus_ad(serial,step))
+		rated.grant_win(1)
+		assert(rated.coins == base*2 + 50 and rated.win_base_coins == 50)
 	print("Rewarded coin smoke test: 3 callbacks, exact double reward, duplicate/stale rejection passed")
 	quit()

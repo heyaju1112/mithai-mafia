@@ -36,3 +36,22 @@ test("reject forged signature, duplicate parameter, wrong player and unit", asyn
   assert.throws(() => settleStep(session, {...event, timestamp:now+20000}, win, now));
   assert.throws(() => settleStep(session, event, {...win, eligible:false}, now));
 });
+
+test("star-specific bonuses are immutable, exact and granted only after 3 verified steps", async () => {
+  for (const [stars, baseCoins] of [[1,50],[2,75],[3,100]]) {
+    const ratedWin = { eligible:true, stars, baseCoins, bonusGranted:false };
+    let state = { ...session, baseCoins, steps:[] };
+    for (const step of [1,2,3]) {
+      const event = await verifyCallback(signedQuery(step), key);
+      const result = settleStep(state, event, ratedWin, now);
+      assert.equal(result.awarded, step === 3 ? baseCoins : 0);
+      state = {...state, steps:result.steps, claimed:result.awarded > 0};
+      assert.equal(settleStep(state,event,ratedWin,now).awarded,0);
+    }
+    const event = await verifyCallback(signedQuery(1), key);
+    assert.throws(() => settleStep({...session,baseCoins},event,{...ratedWin,baseCoins:123},now));
+    assert.throws(() => settleStep({...session,baseCoins},event,{...ratedWin,stars: stars === 1 ? 3 : 1},now));
+  }
+  const event = await verifyCallback(signedQuery(1), key);
+  assert.throws(() => settleStep({...session,baseCoins:75},event,{eligible:true,stars:3,baseCoins:100},now));
+});
