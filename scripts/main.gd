@@ -1368,19 +1368,14 @@ func build_celebration() -> void:
 	victory_card = Control.new()
 	victory_card.custom_minimum_size = Vector2(930,1055)
 	center.add_child(victory_card)
-	# Keep the original ornate victory card below the three painted stars.
-	# The only stars visible on the result screen are now the live rating.
-	var cropped := AtlasTexture.new()
-	cropped.atlas = premium["victory"]
-	cropped.region = Rect2(0,190,790,706)
-	cropped.filter_clip = true
-	var art := art_rect(cropped)
+	# The victory art has its printed stars removed but keeps the full bow.
+	var art := art_rect(premium["victory"])
 	victory_card.add_child(art)
-	place_fraction(art,Rect2(0,190.0/896.0,1,706.0/896.0))
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	result_stars = VictoryStars.new()
 	result_stars.name = "VictoryRating"
 	victory_card.add_child(result_stars)
-	place_fraction(result_stars,Rect2(0.05,-0.075,0.90,0.37))
+	place_fraction(result_stars,Rect2(0.05,-0.105,0.90,0.37))
 	celebration_title = make_label("",44)
 	celebration_title.add_theme_color_override("font_color",Color("#ae155f"))
 	celebration_title.add_theme_constant_override("outline_size",0)
@@ -1776,7 +1771,37 @@ func load_premium_art() -> void:
 		"shuffle": Rect2i(1225,2480,160,160)
 	}
 	for key in regions:
-		premium[key] = ImageTexture.create_from_image(atlas.get_region(regions[key]))
+		var image := atlas.get_region(regions[key])
+		if key == "victory":
+			clear_printed_victory_stars(image)
+		premium[key] = ImageTexture.create_from_image(image)
+
+# Trace the existing ribbon/medallion silhouette; the original artwork below
+# it is left intact. This is a one-time native mask operation on the atlas crop.
+func clear_printed_victory_stars(image: Image) -> void:
+	var contour := PackedVector2Array([
+		Vector2(0,210), Vector2(168,210), Vector2(183,196), Vector2(200,185),
+		Vector2(218,178), Vector2(235,174), Vector2(250,174), Vector2(266,177),
+		Vector2(283,179), Vector2(294,173), Vector2(305,167), Vector2(320,163),
+		Vector2(339,164), Vector2(354,166), Vector2(365,170), Vector2(372,160),
+		Vector2(379,153), Vector2(389,149), Vector2(401,150), Vector2(412,153),
+		Vector2(421,161), Vector2(428,169), Vector2(439,166), Vector2(451,164),
+		Vector2(468,163), Vector2(484,165), Vector2(497,170), Vector2(509,176),
+		Vector2(526,179), Vector2(541,177), Vector2(559,174), Vector2(575,177),
+		Vector2(592,184), Vector2(608,195), Vector2(630,212), Vector2(790,212)])
+	var segment := 0
+	for x in range(image.get_width()):
+		while segment < contour.size()-2 and float(x) >= contour[segment+1].x:
+			segment += 1
+		var a := contour[segment]
+		var b := contour[segment+1]
+		var fraction := clampf((float(x)-a.x)/maxf(1.0,b.x-a.x),0.0,1.0)
+		var boundary := lerpf(a.y,b.y,fraction)
+		var row := clampi(floori(boundary),0,image.get_height()-1)
+		image.fill_rect(Rect2i(x,0,1,row),Color.TRANSPARENT)
+		var edge := image.get_pixel(x,row)
+		edge.a *= clampf(float(row+1)-boundary,0.0,1.0)
+		image.set_pixel(x,row,edge)
 
 func art_rect(texture: Texture2D) -> TextureRect:
 	var art := TextureRect.new()

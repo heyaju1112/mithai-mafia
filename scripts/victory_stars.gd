@@ -35,14 +35,14 @@ void fragment() {
 	float scan = local_xy.x*0.93 + local_xy.y*0.48 - sweep;
 	float glint = exp(-pow(scan*8.0,2.0)) * 0.86;
 	float glint_lip = exp(-pow((scan+0.075)*18.0,2.0))*0.44;
-	float warm = clamp(0.16+0.48*lambert+0.23*env_top+0.20*fill_amt,0.0,1.0);
-	vec3 gold = mix(vec3(0.49,0.15,0.012),vec3(1.0,0.79,0.22),warm);
+	float warm = clamp(0.20+0.50*lambert+0.23*env_top+0.20*fill_amt,0.0,1.0);
+	vec3 gold = mix(vec3(0.53,0.17,0.012),vec3(1.0,0.86,0.28),warm);
 	gold = mix(gold,vec3(1.0,0.93,0.57),key_spec*0.72+edge_spec*0.20);
 	gold += vec3(0.13,0.059,0.005)*ridge;
 	gold = mix(gold,vec3(1.0,0.99,0.84),clamp(glint+glint_lip+flash*0.22,0.0,0.92));
 	// An unearned medallion is dark amethyst enamel with muted metallic sides.
-	vec3 dark = mix(vec3(0.12,0.035,0.18),vec3(0.36,0.145,0.40),warm);
-	dark = mix(dark,vec3(0.58,0.38,0.18),ridge*0.61);
+	vec3 dark = mix(vec3(0.23,0.08,0.34),vec3(0.58,0.30,0.62),warm);
+	dark = mix(dark,vec3(0.77,0.50,0.20),smoothstep(0.12,0.85,ridge)*0.68);
 	dark += vec3(0.20,0.12,0.15)*key_spec;
 	ALBEDO = clamp(mix(dark,gold,earned),0.0,1.0);
 }
