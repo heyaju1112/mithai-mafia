@@ -49,6 +49,9 @@ func run() -> void:
 		root.size = resolution
 		await process_frame
 		await process_frame
+		# Godot 4.3 settles container/minimum-size notifications on subsequent ticks.
+		await create_timer(0.15).timeout
+		print("Layout ", resolution, " score=", scene.celebration_score.get_global_rect(), " coins=", scene.bonus_total.get_global_rect(), " offer=", scene.bonus_button.get_global_rect())
 		assert(scene.bonus_button.size.x >= scene.bonus_button.get_minimum_size().x)
 		assert(scene.bonus_button.size.y >= scene.bonus_button.get_minimum_size().y)
 		assert(scene.bonus_button.get_global_rect().end.x <= scene.victory_card.get_global_rect().end.x)

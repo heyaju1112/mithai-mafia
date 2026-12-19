@@ -1434,9 +1434,9 @@ func build_celebration() -> void:
 	celebration_title = victory_dynamic_label("", 39, Color.WHITE)
 	victory_card.add_child(celebration_title)
 	place_fraction(celebration_title, victory_coords(309, 202, 406, 46))
-	celebration_score = victory_dynamic_label("", 68, Color("#b56b20"))
+	celebration_score = victory_dynamic_label("", 58, Color("#b56b20"))
 	victory_card.add_child(celebration_score)
-	place_fraction(celebration_score, victory_coords(237, 696, 190, 70))
+	place_fraction(celebration_score, victory_coords(237, 690, 190, 76))
 	build_victory_reward()
 	celebration_next = Button.new()
 	victory_card.add_child(celebration_next)
@@ -1492,6 +1492,7 @@ func victory_coords(x: float, y: float, width: float, height: float) -> Rect2:
 func victory_dynamic_label(value: String, font_size: int, ink: Color) -> Label:
 	var label := make_label(value, font_size)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_color_override("font_color", ink)
 	label.add_theme_constant_override("outline_size", 0)
@@ -1507,9 +1508,9 @@ func add_victory_shine(target: Button, strength: float, delay: float, period: fl
 
 func build_victory_reward() -> void:
 	# Separate always-visible score and earned-coin cards; they are drawn in the plate.
-	bonus_total = victory_dynamic_label("+50", 63, Color("#b56b20"))
+	bonus_total = victory_dynamic_label("+50", 56, Color("#b56b20"))
 	victory_card.add_child(bonus_total)
-	place_fraction(bonus_total, victory_coords(548, 696, 175, 70))
+	place_fraction(bonus_total, victory_coords(548, 690, 175, 76))
 	# Separate, centered gold-framed optional ad offer, just as in the reference.
 	bonus_button = Button.new()
 	bonus_button.name = "VictoryDoubleCoins"
@@ -1600,7 +1601,7 @@ func refresh_victory_reward(message: String = "") -> void:
 	var playing := not bonus_token.is_empty()
 	var show_reference := not claimed and not playing
 	bonus_total.text = "+%d" % (rewards.win_base_coins * (2 if claimed else 1))
-	bonus_total.add_theme_font_size_override("font_size", 59 if bonus_total.text.length() >= 4 else 63)
+	bonus_total.add_theme_font_size_override("font_size", 52 if bonus_total.text.length() >= 4 else 56)
 	bonus_caption.text = "Watch to Double (+%d)" % rewards.win_base_coins
 	bonus_caption.visible = show_reference
 	bonus_art.visible = show_reference
@@ -1706,7 +1707,7 @@ func show_celebration(won: bool) -> void:
 	result_star_count = maxi(1, stars_for_score(score)) if won else 0
 	celebration_title.text = "LEVEL %d COMPLETE" % level
 	celebration_score.text = str(score)
-	celebration_score.add_theme_font_size_override("font_size", 68 if celebration_score.text.length() <= 3 else (58 if celebration_score.text.length() <= 4 else 45))
+	celebration_score.add_theme_font_size_override("font_size", 58 if celebration_score.text.length() <= 3 else (51 if celebration_score.text.length() <= 4 else 40))
 	celebration_next.text = "" if level < 20 else "LEVEL MAP"
 	if level < 20:
 		transparent_button(celebration_next)
@@ -2901,6 +2902,7 @@ func hud_picture(parent: Control, key: String, bounds: Rect2) -> TextureRect:
 func hud_value(parent: Control, value: String, font_size: int, bounds: Rect2, color: Color = Color("#fff7d5")) -> Label:
 	var label := hud_label(value,font_size,color)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.clip_text = true
 	parent.add_child(label)
