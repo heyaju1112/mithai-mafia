@@ -61,6 +61,7 @@ const Rewards = preload("res://scripts/rewards.gd")
 const RewardedAds = preload("res://scripts/rewarded_ads.gd")
 var rewarded_ads = RewardedAds.new()
 var bonus_button: Button
+var bonus_play_icon: Texture2D
 var bonus_total: Label
 var bonus_note: Label
 var bonus_token := ""
@@ -1471,14 +1472,19 @@ func build_victory_reward() -> void:
 	place_fraction(bonus_total, Rect2(0.02, 0.0, 0.96, 0.34))
 	bonus_button = Button.new()
 	bonus_button.focus_mode = Control.FOCUS_NONE
-	bonus_button.add_theme_font_size_override("font_size", 25)
+	bonus_button.add_theme_font_size_override("font_size", 23)
+	bonus_button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	bonus_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bonus_button.add_theme_constant_override("h_separation", 7)
+	bonus_play_icon = create_reward_video_badge()
+	bonus_button.icon = bonus_play_icon
 	bonus_button.add_theme_color_override("font_color", Color.WHITE)
 	bonus_button.add_theme_color_override("font_hover_color", Color.WHITE)
 	bonus_button.add_theme_color_override("font_pressed_color", Color.WHITE)
 	bonus_button.add_theme_color_override("font_disabled_color", Color("#fff5cf"))
 	for state in ["normal","hover","pressed","disabled"]:
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color("#d71555") if state == "normal" else (Color("#f4226d") if state == "hover" else Color("#a01047"))
+		style.bg_color = Color("#ae124c") if state == "normal" else (Color("#d5195b") if state == "hover" else Color("#8e0e40"))
 		if state == "disabled":
 			style.bg_color = Color("#9f637a")
 		style.border_color = Color("#ffcf70")
@@ -1486,8 +1492,8 @@ func build_victory_reward() -> void:
 		style.set_corner_radius_all(16)
 		style.content_margin_top = 0
 		style.content_margin_bottom = 0
-		style.content_margin_left = 2
-		style.content_margin_right = 2
+		style.content_margin_left = 7
+		style.content_margin_right = 7
 		bonus_button.add_theme_stylebox_override(state, style)
 	tile.add_child(bonus_button)
 	place_fraction(bonus_button, Rect2(0.025, 0.34, 0.95, 0.63))
@@ -1500,6 +1506,37 @@ func build_victory_reward() -> void:
 	victory_card.add_child(bonus_note)
 	place_fraction(bonus_note, Rect2(0.17, 0.612, 0.66, 0.03))
 	refresh_victory_reward()
+
+# Standalone, high-contrast video thumbnail; a generic play symbol, not a claim
+# that the actual rewarded ads are served by YouTube.
+func create_reward_video_badge() -> Texture2D:
+	var badge := Image.create(76, 48, false, Image.FORMAT_RGBA8)
+	badge.fill(Color.TRANSPARENT)
+	# Render the thumbnail at its native button size. Signed-distance edges stay
+	# smooth on all portrait displays without relying on a font triangle glyph.
+	for y in range(48):
+		for x in range(76):
+			var center := Vector2(float(x) + 0.5, float(y) + 0.5)
+			var pos := (center - Vector2(38.0, 23.0)).abs() - Vector2(25.0, 10.0)
+			var dist := Vector2(maxf(pos.x, 0.0), maxf(pos.y, 0.0)).length() + minf(maxf(pos.x, pos.y), 0.0) - 10.0
+			var alpha := clampf(0.5 - dist, 0.0, 1.0)
+			if alpha <= 0.0:
+				continue
+			var fill := Color("#ff5045").lerp(Color("#d00726"), clampf(float(y) / 45.0, 0.0, 1.0))
+			var rim := clampf(dist + 2.0, 0.0, 1.0)
+			fill = fill.lerp(Color("#fff1c3"), rim)
+			# A separate crisp white play triangle with antialiased edges.
+			var a := Vector2(31.0, 12.0)
+			var b := Vector2(31.0, 34.0)
+			var c := Vector2(49.0, 23.0)
+			var edge_a := -((b - a).cross(center - a)) / (b - a).length()
+			var edge_b := -((c - b).cross(center - b)) / (c - b).length()
+			var edge_c := -((a - c).cross(center - c)) / (a - c).length()
+			var white := clampf(minf(edge_a, minf(edge_b, edge_c)) + 0.5, 0.0, 1.0)
+			fill = fill.lerp(Color.WHITE, white)
+			fill.a = alpha
+			badge.set_pixel(x, y, fill)
+	return ImageTexture.create_from_image(badge)
 
 func build_bonus_overlay() -> void:
 	# Visible only in between native fullscreen ads, never intercepts SDK controls.
@@ -1558,17 +1595,18 @@ func refresh_victory_reward(message: String = "") -> void:
 	var claimed: bool = rewards.win_bonus_claimed
 	bonus_total.text = "+%d coins" % (Rewards.WIN_COINS * (2 if claimed else 1))
 	bonus_button.disabled = claimed or not bonus_token.is_empty() or not rewarded_ads.available()
+	bonus_button.icon = null if claimed or not bonus_token.is_empty() else bonus_play_icon
 	if claimed:
 		bonus_button.text = "✓ DOUBLED"
 		bonus_note.text = "Bonus +50 coins collected!"
 	elif not rewarded_ads.available():
-		bonus_button.text = "▶ 2× coins"
+		bonus_button.text = "2× coins"
 		bonus_note.text = "Reward ads available in Android app"
 	elif not bonus_token.is_empty():
 		bonus_button.text = "Loading ad…"
 		bonus_note.text = "You can still continue without the bonus."
 	else:
-		bonus_button.text = "▶ 2× coins\nWatch %d ads · %d/3" % [3 - rewards.win_bonus_ads, rewards.win_bonus_ads]
+		bonus_button.text = "2× coins\nWatch %d ads · %d/3" % [3 - rewards.win_bonus_ads, rewards.win_bonus_ads]
 		bonus_note.text = message if not message.is_empty() else "Watch 3 ads for +50 extra coins"
 
 func watch_bonus_ad() -> void:
