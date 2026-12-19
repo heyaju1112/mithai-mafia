@@ -30,11 +30,14 @@ func run() -> void:
 	scene.score = scene.star_goals()[0]
 	scene.show_celebration(true)
 	await create_timer(0.6).timeout
-	assert(scene.bonus_button.icon != null)
-	assert(scene.bonus_button.icon.get_size() == Vector2(76,48))
-	var icon_image: Image = scene.bonus_button.icon.get_image()
-	assert(icon_image.get_pixel(38,23).r > 0.95 and icon_image.get_pixel(38,23).g > 0.95)
-	assert(icon_image.get_pixel(14,23).r > 0.8 and icon_image.get_pixel(14,23).g < 0.4)
+	assert(scene.bonus_art.is_visible_in_tree())
+	assert(scene.bonus_art.texture.get_size() == Vector2(453,134))
+	assert(scene.bonus_art.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(scene.bonus_art.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED)
+	assert(scene.bonus_note.text.contains("Watch 3 ads") and scene.bonus_note.text.contains("0/3"))
+	var icon_image: Image = scene.bonus_art.texture.get_image()
+	assert(icon_image.get_pixel(35,60).r > 0.85 and icon_image.get_pixel(35,60).g < 0.2)
+	assert(icon_image.get_pixel(220,0).r > 0.95 and icon_image.get_pixel(220,0).g > 0.95)
 	for resolution in [Vector2i(1080,1920), Vector2i(1080,2340), Vector2i(720,1600)]:
 		root.size = resolution
 		await process_frame
@@ -42,6 +45,9 @@ func run() -> void:
 		assert(scene.bonus_button.size.x >= scene.bonus_button.get_minimum_size().x)
 		assert(scene.bonus_button.size.y >= scene.bonus_button.get_minimum_size().y)
 		assert(scene.bonus_button.get_global_rect().end.x <= scene.victory_card.get_global_rect().end.x)
+		assert(scene.bonus_art.get_global_rect().end.x <= scene.bonus_button.get_global_rect().end.x + 0.1)
+		assert(scene.bonus_art.get_global_rect().end.y <= scene.bonus_button.get_global_rect().end.y + 0.1)
+		assert(scene.bonus_note.get_global_rect().end.y <= scene.celebration_next.get_global_rect().position.y + 2)
 		print("Play badge layout ", resolution, " size=", scene.bonus_button.size, " min=", scene.bonus_button.get_minimum_size())
 	scene.watch_bonus_ad()
 	var token := mock.last_token
@@ -68,7 +74,7 @@ func run() -> void:
 	scene.on_rewarded_result(last_token,1,"complete")
 	scene.on_rewarded_result(last_token,1,"complete")
 	assert(scene.rewards.coins == 100 and scene.rewards.win_bonus_claimed)
-	assert(scene.bonus_button.disabled and scene.bonus_total.text == "+100 coins" and scene.bonus_button.icon == null)
+	assert(scene.bonus_button.disabled and scene.bonus_total.text == "+100 coins" and not scene.bonus_art.visible)
 	# Final native aggregate reconciles progress if Godot was suspended in fullscreen.
 	scene.rewards.grant_win()
 	scene.show_celebration(true)
