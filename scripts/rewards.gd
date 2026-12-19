@@ -1,5 +1,7 @@
 extends RefCounted
 
+const WIN_COINS := 50
+const BONUS_ADS_REQUIRED := 3
 const MAX_LIVES := 3
 const INTERVAL := 1800
 const SPIN_INTERVAL := 86400
@@ -8,6 +10,9 @@ const PRIZES := ["50 coins", "100 coins", "1 life", "1 hammer", "1 shuffle", "1 
 
 var lives := MAX_LIVES
 var coins := 0
+var win_reward_serial := 0
+var win_bonus_ads := 0
+var win_bonus_claimed := false
 var next_life := 0
 var next_spin := 0
 var hammer := 0
@@ -27,6 +32,9 @@ func load_state() -> void:
 	if cfg.load(SAVE_PATH) == OK:
 		lives = clampi(int(cfg.get_value("reward", "lives", MAX_LIVES)), 0, MAX_LIVES)
 		coins = maxi(0, int(cfg.get_value("reward", "coins", 0)))
+		win_reward_serial = maxi(0, int(cfg.get_value("reward", "win_reward_serial", 0)))
+		win_bonus_ads = clampi(int(cfg.get_value("reward", "win_bonus_ads", 0)), 0, BONUS_ADS_REQUIRED)
+		win_bonus_claimed = bool(cfg.get_value("reward", "win_bonus_claimed", false))
 		next_life = maxi(0, int(cfg.get_value("reward", "next_life", 0)))
 		next_spin = maxi(0, int(cfg.get_value("reward", "next_spin", 0)))
 		hammer = maxi(0, int(cfg.get_value("reward", "hammer", 0)))
@@ -45,7 +53,7 @@ func load_state() -> void:
 
 func save_state() -> void:
 	var cfg := ConfigFile.new()
-	for key in ["lives", "coins", "next_life", "next_spin", "hammer", "shuffle", "extra_moves", "rocket", "rainbow", "drone", "qa_boosters_granted"]:
+	for key in ["lives", "coins", "next_life", "next_spin", "hammer", "shuffle", "extra_moves", "rocket", "rainbow", "drone", "qa_boosters_granted", "win_reward_serial", "win_bonus_ads", "win_bonus_claimed"]:
 		cfg.set_value("reward", key, get(key))
 	var err := cfg.save(SAVE_PATH)
 	if err != OK:
@@ -86,8 +94,25 @@ func add_life() -> bool:
 	return true
 
 func grant_win() -> void:
-	coins += 50
+	coins += WIN_COINS
+	win_reward_serial += 1
+	win_bonus_ads = 0
+	win_bonus_claimed = false
 	save_state()
+
+# Called only after the SDK reports that a user earned the reward.
+# The unique victory ID and consecutive step prevent duplicate/stale credits.
+func record_win_bonus_ad(win_id: int, step: int) -> bool:
+	if win_id <= 0 or win_id != win_reward_serial or win_bonus_claimed:
+		return false
+	if step != win_bonus_ads + 1 or step > BONUS_ADS_REQUIRED:
+		return false
+	win_bonus_ads = step
+	if win_bonus_ads == BONUS_ADS_REQUIRED:
+		win_bonus_claimed = true
+		coins += WIN_COINS
+	save_state()
+	return true
 
 func spin() -> int:
 	recover()
@@ -133,3 +158,4 @@ func grant_qa_boosters() -> void:
 		set(kind,int(get(kind))+10)
 	qa_boosters_granted = true
 	save_state()
+

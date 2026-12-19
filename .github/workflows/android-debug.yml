@@ -39,7 +39,7 @@ jobs:
             mv /tmp/android-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/ci"
             SDKMANAGER="$ANDROID_HOME/cmdline-tools/ci/bin/sdkmanager"
           fi
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "platforms;android-35" "build-tools;34.0.0" "ndk;23.2.8568313"
           "$ANDROID_HOME/platform-tools/adb" start-server
           test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
           keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
@@ -52,6 +52,12 @@ jobs:
           godot --headless --path . --script res://tests/board_smoke.gd
           godot --headless --path . --quit-after 60 2>&1 | tee /tmp/runtime.log
           if grep -E 'SCRIPT ERROR|Parse Error' /tmp/runtime.log; then exit 1; fi
+      - name: Install rewarded-ad Android template
+        run: |
+          set -euxo pipefail
+          python3 native_android/install_rewarded.py "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip"
+      - name: Test exact rewarded-coin accounting
+        run: godot --headless --path . --script res://tests/rewarded_coins_smoke.gd
       - name: Export debug APK
         run: |
           set -euxo pipefail
@@ -60,6 +66,10 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
           godot --headless --verbose --path . --export-debug Android build/android/MittaiCrush-debug.apk
           test -s build/android/MittaiCrush-debug.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree build/android/MittaiCrush-debug.apk AndroidManifest.xml > /tmp/mittai-manifest.txt
+          grep -F "org.godotengine.plugin.v2.MittaiRewardedAds" /tmp/mittai-manifest.txt
+          grep -F "com.google.android.gms.ads.APPLICATION_ID" /tmp/mittai-manifest.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify build/android/MittaiCrush-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: MittaiCrush-debug-APK

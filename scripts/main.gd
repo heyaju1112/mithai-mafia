@@ -58,6 +58,16 @@ var account_panel: CenterContainer
 var account_status: Label
 var account_buttons: Array[Button] = []
 const Rewards = preload("res://scripts/rewards.gd")
+const RewardedAds = preload("res://scripts/rewarded_ads.gd")
+var rewarded_ads = RewardedAds.new()
+var bonus_button: Button
+var bonus_total: Label
+var bonus_note: Label
+var bonus_token := ""
+var bonus_attempt := 0
+var bonus_win_id := 0
+var bonus_step := 0
+var bonus_music_was_paused := false
 var rewards = Rewards.new()
 var reward_labels: Array[Label] = []
 var spin_panel: CenterContainer
@@ -164,6 +174,8 @@ func _ready() -> void:
 	if settings.load("res://backend/firebase.cfg") == OK:
 		auth.api_key = str(settings.get_value("firebase", "api_key", ""))
 	rewards.load_state()
+	add_child(rewarded_ads)
+	rewarded_ads.completed.connect(on_rewarded_result)
 	# Preview QA grant: match the immutable guest ID, not the editable display name.
 	if player.guest_id.begins_with("a0d6f06db2") or player.guest_id.begins_with("1426989484"):
 		rewards.grant_qa_boosters()
@@ -720,6 +732,7 @@ func refresh_map_page() -> void:
 func show_map() -> void:
 	if busy:
 		return
+	cancel_bonus_request()
 	reset_move_hint()
 	if is_instance_valid(celebration):
 		celebration.hide()
@@ -733,6 +746,7 @@ func show_map() -> void:
 	map_panel.show()
 
 func show_home() -> void:
+	cancel_bonus_request()
 	reset_move_hint()
 	if is_instance_valid(celebration):
 		celebration.hide()
@@ -1386,6 +1400,7 @@ func build_celebration() -> void:
 	celebration_score.add_theme_constant_override("outline_size",0)
 	victory_card.add_child(celebration_score)
 	place_fraction(celebration_score,Rect2(0.22,0.542,0.20,0.065))
+	build_victory_reward()
 	celebration_next = Button.new()
 	victory_card.add_child(celebration_next)
 	transparent_button(celebration_next)
@@ -1427,7 +1442,122 @@ func build_celebration() -> void:
 	fail_map.pressed.connect(show_map)
 	celebration.hide()
 
+# Coin reward panel replaces the baked-in +50 text, retaining the card artwork.
+func build_victory_reward() -> void:
+	var tile := Panel.new()
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var paper := StyleBoxFlat.new()
+	paper.bg_color = Color("#ffe8ad")
+	paper.border_color = Color("#f2c36b")
+	paper.set_border_width_all(2)
+	paper.set_corner_radius_all(18)
+	tile.add_theme_stylebox_override("panel", paper)
+	victory_card.add_child(tile)
+	place_fraction(tile, Rect2(0.511, 0.510, 0.337, 0.101))
+	bonus_total = make_label("+50 coins", 32)
+	bonus_total.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bonus_total.add_theme_color_override("font_color", Color("#9d1454"))
+	bonus_total.add_theme_constant_override("outline_size", 0)
+	tile.add_child(bonus_total)
+	place_fraction(bonus_total, Rect2(0.02, 0.0, 0.96, 0.34))
+	bonus_button = Button.new()
+	bonus_button.focus_mode = Control.FOCUS_NONE
+	bonus_button.add_theme_font_size_override("font_size", 25)
+	bonus_button.add_theme_color_override("font_color", Color.WHITE)
+	bonus_button.add_theme_color_override("font_hover_color", Color.WHITE)
+	bonus_button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	bonus_button.add_theme_color_override("font_disabled_color", Color("#fff5cf"))
+	for state in ["normal","hover","pressed","disabled"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#d71555") if state == "normal" else (Color("#f4226d") if state == "hover" else Color("#a01047"))
+		if state == "disabled":
+			style.bg_color = Color("#9f637a")
+		style.border_color = Color("#ffcf70")
+		style.set_border_width_all(3)
+		style.set_corner_radius_all(16)
+		style.content_margin_top = 0
+		style.content_margin_bottom = 0
+		style.content_margin_left = 2
+		style.content_margin_right = 2
+		bonus_button.add_theme_stylebox_override(state, style)
+	tile.add_child(bonus_button)
+	place_fraction(bonus_button, Rect2(0.025, 0.34, 0.95, 0.63))
+	bonus_button.pressed.connect(watch_bonus_ad)
+	# A status line in the existing space above the Next Level button.
+	bonus_note = make_label("", 23)
+	bonus_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bonus_note.add_theme_color_override("font_color", Color("#9d1454"))
+	bonus_note.add_theme_constant_override("outline_size", 0)
+	victory_card.add_child(bonus_note)
+	place_fraction(bonus_note, Rect2(0.17, 0.612, 0.66, 0.03))
+	refresh_victory_reward()
+
+func refresh_victory_reward(message: String = "") -> void:
+	if not is_instance_valid(bonus_button):
+		return
+	var claimed: bool = rewards.win_bonus_claimed
+	bonus_total.text = "+%d coins" % (Rewards.WIN_COINS * (2 if claimed else 1))
+	bonus_button.disabled = claimed or not bonus_token.is_empty() or not rewarded_ads.available()
+	if claimed:
+		bonus_button.text = "✓ DOUBLED"
+		bonus_note.text = "Bonus +50 coins collected!"
+	elif not rewarded_ads.available():
+		bonus_button.text = "▶ 2× coins"
+		bonus_note.text = "Reward ads available in Android app"
+	elif not bonus_token.is_empty():
+		bonus_button.text = "Loading ad…"
+		bonus_note.text = "You can still continue without the bonus."
+	else:
+		bonus_button.text = "▶ 2× coins\nWatch 3 ads · %d/3" % rewards.win_bonus_ads
+		bonus_note.text = message if not message.is_empty() else "Watch 3 ads for +50 extra coins"
+
+func watch_bonus_ad() -> void:
+	if not victory_card.is_visible_in_tree() or not bonus_token.is_empty() or rewards.win_bonus_claimed or rewards.win_reward_serial <= 0:
+		return
+	bonus_win_id = rewards.win_reward_serial
+	bonus_step = rewards.win_bonus_ads + 1
+	bonus_attempt += 1
+	bonus_token = "%d:%d:%d" % [bonus_win_id, bonus_step, bonus_attempt]
+	if not rewarded_ads.request(bonus_token):
+		bonus_token = ""
+		refresh_victory_reward("Ad unavailable. Try again.")
+		return
+	if is_instance_valid(music):
+		bonus_music_was_paused = music.stream_paused
+		music.stream_paused = true
+	refresh_victory_reward()
+
+func cancel_bonus_request() -> void:
+	if bonus_token.is_empty():
+		return
+	var token := bonus_token
+	bonus_token = ""
+	rewarded_ads.cancel(token)
+	if is_instance_valid(music):
+		music.stream_paused = bonus_music_was_paused
+
+func on_rewarded_result(token: String, earned: bool, status: String) -> void:
+	if token != bonus_token or bonus_token.is_empty():
+		return
+	bonus_token = ""
+	if is_instance_valid(music):
+		music.stream_paused = bonus_music_was_paused
+	if not is_instance_valid(victory_card) or not victory_card.is_visible_in_tree():
+		return
+	if earned and rewards.record_win_bonus_ad(bonus_win_id, bonus_step):
+		update_rewards()
+		if rewards.win_bonus_claimed:
+			hint.text = "Level complete! +100 coins"
+			play_sound("win")
+			spawn_confetti(victory_card)
+			refresh_victory_reward()
+		else:
+			refresh_victory_reward("Ad %d/3 complete! Tap to watch next." % rewards.win_bonus_ads)
+	else:
+		refresh_victory_reward("Ad not completed. Try again." if status == "dismissed" else "Ad unavailable. Try again.")
+
 func continue_after_win() -> void:
+	cancel_bonus_request()
 	celebration.hide()
 	if level < 20:
 		advance_level()
@@ -1450,6 +1580,8 @@ func show_celebration(won: bool) -> void:
 	var tween := create_tween()
 	tween.tween_property(card, "scale", Vector2.ONE, 0.40).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if won:
+		refresh_victory_reward()
+		rewarded_ads.prepare()
 		result_stars.play(result_star_count)
 		spawn_confetti(card)
 
