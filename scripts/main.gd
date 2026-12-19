@@ -67,6 +67,11 @@ var bonus_token := ""
 var bonus_attempt := 0
 var bonus_win_id := 0
 var bonus_step := 0
+var bonus_count := 0
+var bonus_overlay: ColorRect
+var bonus_overlay_title: Label
+var bonus_overlay_message: Label
+var bonus_stop: Button
 var bonus_music_was_paused := false
 var rewards = Rewards.new()
 var reward_labels: Array[Label] = []
@@ -175,6 +180,7 @@ func _ready() -> void:
 		auth.api_key = str(settings.get_value("firebase", "api_key", ""))
 	rewards.load_state()
 	add_child(rewarded_ads)
+	rewarded_ads.progress.connect(on_rewarded_progress)
 	rewarded_ads.completed.connect(on_rewarded_result)
 	# Preview QA grant: match the immutable guest ID, not the editable display name.
 	if player.guest_id.begins_with("a0d6f06db2") or player.guest_id.begins_with("1426989484"):
@@ -541,6 +547,8 @@ func tile_at(pos: Vector2) -> int:
 	return -1
 
 func _input(event: InputEvent) -> void:
+	if is_instance_valid(bonus_overlay) and bonus_overlay.visible:
+		return
 	if (is_instance_valid(shop_panel) and shop_panel.visible) or (is_instance_valid(guide_panel) and guide_panel.visible):
 		return
 	if is_instance_valid(settings_panel) and settings_panel.visible:
@@ -1441,6 +1449,7 @@ func build_celebration() -> void:
 	col.add_child(fail_map)
 	fail_map.pressed.connect(show_map)
 	celebration.hide()
+	build_bonus_overlay()
 
 # Coin reward panel replaces the baked-in +50 text, retaining the card artwork.
 func build_victory_reward() -> void:
@@ -1492,6 +1501,57 @@ func build_victory_reward() -> void:
 	place_fraction(bonus_note, Rect2(0.17, 0.612, 0.66, 0.03))
 	refresh_victory_reward()
 
+func build_bonus_overlay() -> void:
+	# Visible only in between native fullscreen ads, never intercepts SDK controls.
+	bonus_overlay = ColorRect.new()
+	bonus_overlay.color = Color(0.16, 0.025, 0.23, 0.94)
+	bonus_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(bonus_overlay)
+	bonus_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	bonus_overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(790, 480)
+	panel.add_theme_stylebox_override("panel", gold_panel())
+	center.add_child(panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 26)
+	panel.add_child(col)
+	bonus_overlay_title = make_label("Ad 1 of 3", 58)
+	bonus_overlay_title.add_theme_color_override("font_color", Color("#ae155f"))
+	bonus_overlay_title.add_theme_constant_override("outline_size", 0)
+	col.add_child(bonus_overlay_title)
+	bonus_overlay_message = make_label("Preparing rewarded ad…", 34)
+	bonus_overlay_message.add_theme_color_override("font_color", Color("#9d155f"))
+	bonus_overlay_message.add_theme_constant_override("outline_size", 0)
+	col.add_child(bonus_overlay_message)
+	var explanation := make_label("Complete 3 ads for +50 extra coins", 30)
+	explanation.add_theme_color_override("font_color", Color("#9d155f"))
+	explanation.add_theme_constant_override("outline_size", 0)
+	col.add_child(explanation)
+	bonus_stop = Button.new()
+	bonus_stop.text = "STOP ADS"
+	decorate_button(bonus_stop)
+	col.add_child(bonus_stop)
+	bonus_stop.pressed.connect(stop_bonus_bundle)
+	bonus_overlay.hide()
+
+func refresh_bonus_overlay() -> void:
+	if not is_instance_valid(bonus_overlay):
+		return
+	bonus_overlay_title.text = "Ad %d of 3" % mini(3, rewards.win_bonus_ads + 1)
+	bonus_overlay_message.text = "%d/3 complete • Preparing ad…" % rewards.win_bonus_ads
+	bonus_stop.disabled = false
+	bonus_overlay.show()
+
+func stop_bonus_bundle() -> void:
+	if bonus_token.is_empty():
+		return
+	bonus_stop.disabled = true
+	bonus_overlay_message.text = "Stopping ads…"
+	rewarded_ads.cancel(bonus_token)
+
 func refresh_victory_reward(message: String = "") -> void:
 	if not is_instance_valid(bonus_button):
 		return
@@ -1508,7 +1568,7 @@ func refresh_victory_reward(message: String = "") -> void:
 		bonus_button.text = "Loading ad…"
 		bonus_note.text = "You can still continue without the bonus."
 	else:
-		bonus_button.text = "▶ 2× coins\nWatch 3 ads · %d/3" % rewards.win_bonus_ads
+		bonus_button.text = "▶ 2× coins\nWatch %d ads · %d/3" % [3 - rewards.win_bonus_ads, rewards.win_bonus_ads]
 		bonus_note.text = message if not message.is_empty() else "Watch 3 ads for +50 extra coins"
 
 func watch_bonus_ad() -> void:
@@ -1516,9 +1576,12 @@ func watch_bonus_ad() -> void:
 		return
 	bonus_win_id = rewards.win_reward_serial
 	bonus_step = rewards.win_bonus_ads + 1
+	bonus_count = Rewards.BONUS_ADS_REQUIRED - rewards.win_bonus_ads
 	bonus_attempt += 1
 	bonus_token = "%d:%d:%d" % [bonus_win_id, bonus_step, bonus_attempt]
-	if not rewarded_ads.request(bonus_token):
+	# The demo SDK still credits only its real earned callbacks. A live build will
+	# request an authenticated server session and wait for signed SSV settlement.
+	if not rewarded_ads.request(bonus_token, bonus_step, bonus_count, player.guest_id):
 		bonus_token = ""
 		refresh_victory_reward("Ad unavailable. Try again.")
 		return
@@ -1526,6 +1589,7 @@ func watch_bonus_ad() -> void:
 		bonus_music_was_paused = music.stream_paused
 		music.stream_paused = true
 	refresh_victory_reward()
+	refresh_bonus_overlay()
 
 func cancel_bonus_request() -> void:
 	if bonus_token.is_empty():
@@ -1533,28 +1597,49 @@ func cancel_bonus_request() -> void:
 	var token := bonus_token
 	bonus_token = ""
 	rewarded_ads.cancel(token)
+	if is_instance_valid(bonus_overlay):
+		bonus_overlay.hide()
 	if is_instance_valid(music):
 		music.stream_paused = bonus_music_was_paused
 
-func on_rewarded_result(token: String, earned: bool, status: String) -> void:
+func on_rewarded_progress(token: String, step: int) -> void:
+	if token != bonus_token or bonus_token.is_empty() or not victory_card.is_visible_in_tree():
+		return
+	if step < bonus_step or step >= bonus_step + bonus_count:
+		return
+	if rewards.record_win_bonus_ad(bonus_win_id, step):
+		update_rewards()
+		refresh_victory_reward()
+		refresh_bonus_overlay()
+
+func on_rewarded_result(token: String, completed_count: int, status: String) -> void:
 	if token != bonus_token or bonus_token.is_empty():
 		return
+	# Reconcile the native bundle aggregate in case Android suspended Godot
+	# rendering between the fullscreen ad Activities. This is debug-only SDK accounting.
+	if victory_card.is_visible_in_tree() and completed_count >= 0 and completed_count <= bonus_count:
+		var final_step := bonus_step + completed_count - 1
+		while rewards.win_bonus_ads < final_step:
+			if not rewards.record_win_bonus_ad(bonus_win_id, rewards.win_bonus_ads + 1):
+				break
 	bonus_token = ""
+	if is_instance_valid(bonus_overlay):
+		bonus_overlay.hide()
 	if is_instance_valid(music):
 		music.stream_paused = bonus_music_was_paused
 	if not is_instance_valid(victory_card) or not victory_card.is_visible_in_tree():
 		return
-	if earned and rewards.record_win_bonus_ad(bonus_win_id, bonus_step):
-		update_rewards()
-		if rewards.win_bonus_claimed:
-			hint.text = "Level complete! +100 coins"
-			play_sound("win")
-			spawn_confetti(victory_card)
-			refresh_victory_reward()
-		else:
-			refresh_victory_reward("Ad %d/3 complete! Tap to watch next." % rewards.win_bonus_ads)
+	update_rewards()
+	if rewards.win_bonus_claimed:
+		hint.text = "Level complete! +100 coins"
+		play_sound("win")
+		spawn_confetti(victory_card)
+		refresh_victory_reward()
 	else:
-		refresh_victory_reward("Ad not completed. Try again." if status == "dismissed" else "Ad unavailable. Try again.")
+		var message := "Ad paused. %d/3 complete; resume anytime here." % rewards.win_bonus_ads
+		if status == "unavailable" or status == "timeout":
+			message = "Ad unavailable. %d/3 complete. Retry when ready." % rewards.win_bonus_ads
+		refresh_victory_reward(message)
 
 func continue_after_win() -> void:
 	cancel_bonus_request()
