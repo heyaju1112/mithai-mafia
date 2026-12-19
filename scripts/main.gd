@@ -1,6 +1,7 @@
 extends Control
 
 const Board = preload("res://scripts/board.gd")
+const VictoryStars = preload("res://scripts/victory_stars.gd")
 const PREMIUM_ATLAS = preload("res://assets/premium/atlas.webp")
 const HUD_ATLAS = preload("res://assets/premium/hud.webp")
 const HUD_REGIONS = {"life":Rect2(0,0,291,123),"logo":Rect2(300,0,361,203),"music":Rect2(840,0,97,97),"gear":Rect2(940,0,99,99),"profile":Rect2(670,0,162,158),"level":Rect2(0,210,431,66),"mission":Rect2(0,282,837,202),"score":Rect2(0,492,245,114),"gold_star":Rect2(254,492,72,69),"silver_star":Rect2(334,492,70,68),"track":Rect2(416,492,562,52),"mango":Rect2(846,282,164,160)}
@@ -140,7 +141,6 @@ var announced_stars := 0
 var star_pulse_at: Array[float] = [-100.0,-100.0,-100.0]
 var result_stars: Control
 var result_star_count := 0
-var result_started := 0.0
 var star_textures: Dictionary = {}
 var timeline_tween: Tween
 var profile_from_game := false
@@ -1368,14 +1368,19 @@ func build_celebration() -> void:
 	victory_card = Control.new()
 	victory_card.custom_minimum_size = Vector2(930,1055)
 	center.add_child(victory_card)
-	var art := art_rect(premium["victory"])
+	# Keep the original ornate victory card below the three painted stars.
+	# The only stars visible on the result screen are now the live rating.
+	var cropped := AtlasTexture.new()
+	cropped.atlas = premium["victory"]
+	cropped.region = Rect2(0,190,790,706)
+	cropped.filter_clip = true
+	var art := art_rect(cropped)
 	victory_card.add_child(art)
-	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	result_stars = Control.new()
+	place_fraction(art,Rect2(0,190.0/896.0,1,706.0/896.0))
+	result_stars = VictoryStars.new()
+	result_stars.name = "VictoryRating"
 	victory_card.add_child(result_stars)
-	place_fraction(result_stars,Rect2(0.13,0.19,0.74,0.22))
-	result_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	result_stars.draw.connect(draw_result_stars)
+	place_fraction(result_stars,Rect2(0.05,-0.075,0.90,0.37))
 	celebration_title = make_label("",44)
 	celebration_title.add_theme_color_override("font_color",Color("#ae155f"))
 	celebration_title.add_theme_constant_override("outline_size",0)
@@ -1439,8 +1444,6 @@ func show_celebration(won: bool) -> void:
 	victory_card.visible = won
 	failure_card.visible = not won
 	result_star_count = stars_for_score(score) if won else 0
-	result_started = world_time
-	result_stars.queue_redraw()
 	celebration_title.text = "Level %d complete" % level
 	celebration_score.text = str(score)
 	celebration_next.text = "NEXT LEVEL  ›" if level < 20 else "LEVEL MAP"
@@ -1452,6 +1455,7 @@ func show_celebration(won: bool) -> void:
 	var tween := create_tween()
 	tween.tween_property(card, "scale", Vector2.ONE, 0.40).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if won:
+		result_stars.play(result_star_count)
 		spawn_confetti(card)
 
 func build_booster_icons() -> void:
@@ -1473,8 +1477,6 @@ func _process(delta: float) -> void:
 	update_move_hint()
 	if is_instance_valid(score_timeline) and score_timeline.is_visible_in_tree():
 		score_timeline.queue_redraw()
-	if is_instance_valid(result_stars) and result_stars.is_visible_in_tree():
-		result_stars.queue_redraw()
 	if is_instance_valid(fx) and is_instance_valid(game_panel) and game_panel.is_visible_in_tree():
 		fx.queue_redraw()
 
@@ -2577,26 +2579,6 @@ func stars_for_score(value: int) -> int:
 
 func rating_star(earned: bool) -> Texture2D:
 	return hud_texture("gold_star" if earned else "silver_star")
-
-func draw_result_stars() -> void:
-	var c := result_stars
-	var elapsed := world_time-result_started
-	var backdrop := StyleBoxFlat.new()
-	backdrop.bg_color = Color("#67115c")
-	backdrop.border_color = Color("#ffd668")
-	backdrop.set_border_width_all(5)
-	backdrop.set_corner_radius_all(32)
-	c.draw_style_box(backdrop,Rect2(Vector2.ZERO,c.size))
-	var radius := minf(c.size.x/7.3,c.size.y*0.42)
-	for i in range(3):
-		var age := elapsed-0.35-float(i)*0.30
-		var lit := i < result_star_count and age >= 0.0
-		var scale_factor := 1.0+0.28*sin(clampf(age/0.5,0.0,1.0)*PI) if lit else 0.85
-		var center := Vector2(c.size.x*float(i+1)/4.0,c.size.y*0.5)
-		if lit:
-			c.draw_circle(center,radius*1.1,Color(1.0,0.74,0.16,0.17))
-		var r := radius*scale_factor
-		c.draw_texture_rect(rating_star(lit),Rect2(center-Vector2.ONE*r,Vector2.ONE*r*2.0),false)
 
 func hud_texture(key: String) -> Texture2D:
 	if not hud_textures.has(key):
