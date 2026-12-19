@@ -2,6 +2,9 @@ extends Control
 
 const Board = preload("res://scripts/board.gd")
 const VictoryStars = preload("res://scripts/victory_stars.gd")
+const VictoryButtonShine = preload("res://scripts/victory_button_shine.gd")
+const VICTORY_PLATE = preload("res://assets/premium/victory_reference/panel.webp")
+const VICTORY_OFFER = preload("res://assets/premium/victory_reference/offer.webp")
 const PREMIUM_ATLAS = preload("res://assets/premium/atlas.webp")
 const HUD_ATLAS = preload("res://assets/premium/hud.webp")
 const HUD_REGIONS = {"life":Rect2(0,0,291,123),"logo":Rect2(300,0,361,203),"music":Rect2(840,0,97,97),"gear":Rect2(940,0,99,99),"profile":Rect2(670,0,162,158),"level":Rect2(0,210,431,66),"mission":Rect2(0,282,837,202),"score":Rect2(0,492,245,114),"gold_star":Rect2(254,492,72,69),"silver_star":Rect2(334,492,70,68),"track":Rect2(416,492,562,52),"mango":Rect2(846,282,164,160)}
@@ -62,6 +65,10 @@ const RewardedAds = preload("res://scripts/rewarded_ads.gd")
 var rewarded_ads = RewardedAds.new()
 var bonus_button: Button
 var bonus_art: TextureRect
+var bonus_shine: ColorRect
+var next_shine: ColorRect
+var map_shine: ColorRect
+var victory_label_font: FontVariation
 var bonus_total: Label
 var bonus_note: Label
 var bonus_token := ""
@@ -1388,40 +1395,49 @@ func build_celebration() -> void:
 	var center := CenterContainer.new()
 	celebration.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# The supplied victory mockup's plate is independent of the live board.
+	# A lower center aligns the crown and the three live stars with the reference.
+	var victory_center := CenterContainer.new()
+	celebration.add_child(victory_center)
+	place_fraction(victory_center, Rect2(0.0, 0.10, 1.0, 0.90))
+	victory_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	victory_card = Control.new()
-	victory_card.custom_minimum_size = Vector2(930,1055)
-	center.add_child(victory_card)
-	# The victory art has its printed stars removed but keeps the full bow.
-	var art := art_rect(premium["victory"])
+	victory_card.custom_minimum_size = Vector2(930, 974)
+	victory_center.add_child(victory_card)
+	var art := art_rect(VICTORY_PLATE)
 	victory_card.add_child(art)
 	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	result_stars = VictoryStars.new()
 	result_stars.name = "VictoryRating"
 	victory_card.add_child(result_stars)
-	place_fraction(result_stars,Rect2(0.05,-0.105,0.90,0.37))
-	celebration_title = make_label("",44)
-	celebration_title.add_theme_color_override("font_color",Color("#ae155f"))
-	celebration_title.add_theme_constant_override("outline_size",0)
+	place_fraction(result_stars, Rect2(0.04, -0.31, 0.92, 0.31))
+	victory_label_font = FontVariation.new()
+	victory_label_font.base_font = ThemeDB.fallback_font
+	victory_label_font.variation_embolden = 0.75
+	celebration_title = victory_dynamic_label("", 39, Color("#a03650"))
 	victory_card.add_child(celebration_title)
-	place_fraction(celebration_title,Rect2(0.17,0.413,0.66,0.062))
-	celebration_score = make_label("",47)
-	celebration_score.add_theme_color_override("font_color",Color("#ae155f"))
-	celebration_score.add_theme_constant_override("outline_size",0)
+	place_fraction(celebration_title, victory_coords(220, 266, 365, 48))
+	celebration_score = victory_dynamic_label("", 68, Color("#b56b20"))
 	victory_card.add_child(celebration_score)
-	place_fraction(celebration_score,Rect2(0.22,0.542,0.20,0.065))
+	place_fraction(celebration_score, victory_coords(170, 376, 174, 65))
 	build_victory_reward()
 	celebration_next = Button.new()
 	victory_card.add_child(celebration_next)
 	transparent_button(celebration_next)
-	celebration_next.add_theme_font_size_override("font_size",52)
-	place_fraction(celebration_next,Rect2(0.14,0.642,0.72,0.125))
+	celebration_next.add_theme_font_override("font", victory_label_font)
+	celebration_next.add_theme_font_size_override("font_size", 49)
+	celebration_next.tooltip_text = "Next level"
+	place_fraction(celebration_next, victory_coords(182, 608, 442, 110))
 	celebration_next.pressed.connect(continue_after_win)
+	next_shine = add_victory_shine(celebration_next, 0.29, 0.46, 3.7, 0.46)
 	var back := Button.new()
+	back.name = "VictoryLevelMap"
 	victory_card.add_child(back)
 	transparent_button(back)
 	back.tooltip_text = "Level map"
-	place_fraction(back,Rect2(0.14,0.768,0.72,0.115))
+	place_fraction(back, victory_coords(218, 739, 370, 94))
 	back.pressed.connect(show_map)
+	map_shine = add_victory_shine(back, 0.25, 1.22, 4.1, 0.46)
 	failure_card = PanelContainer.new()
 	failure_card.custom_minimum_size = Vector2(850,590)
 	failure_card.add_theme_stylebox_override("panel",gold_panel())
@@ -1452,63 +1468,56 @@ func build_celebration() -> void:
 	celebration.hide()
 	build_bonus_overlay()
 
-# Coin reward panel replaces the baked-in +50 text, retaining the card artwork.
+# Coordinate system matches the extracted 805 x 843 reference plate.
+func victory_coords(x: float, y: float, width: float, height: float) -> Rect2:
+	return Rect2(x / 805.0, y / 843.0, width / 805.0, height / 843.0)
+
+func victory_dynamic_label(value: String, font_size: int, ink: Color) -> Label:
+	var label := make_label(value, font_size)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_color_override("font_color", ink)
+	label.add_theme_constant_override("outline_size", 0)
+	label.add_theme_font_override("font", victory_label_font)
+	return label
+
+func add_victory_shine(target: Button, strength: float, delay: float, period: float, radius_fraction: float, sparkle: float = 0.0) -> ColorRect:
+	var shine := VictoryButtonShine.new()
+	shine.configure(strength, delay, period, radius_fraction, sparkle)
+	target.add_child(shine)
+	shine.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return shine
+
 func build_victory_reward() -> void:
-	var tile := Panel.new()
-	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var paper := StyleBoxFlat.new()
-	paper.bg_color = Color("#ffe8ad")
-	paper.border_color = Color("#f2c36b")
-	paper.set_border_width_all(2)
-	paper.set_corner_radius_all(18)
-	tile.add_theme_stylebox_override("panel", paper)
-	victory_card.add_child(tile)
-	place_fraction(tile, Rect2(0.511, 0.510, 0.337, 0.101))
-	bonus_total = make_label("+50 coins", 32)
-	bonus_total.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bonus_total.add_theme_color_override("font_color", Color("#9d1454"))
-	bonus_total.add_theme_constant_override("outline_size", 0)
-	tile.add_child(bonus_total)
-	place_fraction(bonus_total, Rect2(0.02, 0.0, 0.96, 0.34))
+	# Separate always-visible score and earned-coin cards; they are drawn in the plate.
+	bonus_total = victory_dynamic_label("+50", 63, Color("#b56b20"))
+	victory_card.add_child(bonus_total)
+	place_fraction(bonus_total, victory_coords(432, 378, 144, 66))
+	# Separate, centered gold-framed optional ad offer, just as in the reference.
 	bonus_button = Button.new()
+	bonus_button.name = "VictoryDoubleCoins"
 	bonus_button.focus_mode = Control.FOCUS_NONE
-	bonus_button.add_theme_font_size_override("font_size", 26)
-	bonus_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bonus_button.add_theme_color_override("font_color", Color("#171717"))
-	bonus_button.add_theme_color_override("font_hover_color", Color("#171717"))
-	bonus_button.add_theme_color_override("font_pressed_color", Color("#171717"))
-	bonus_button.add_theme_color_override("font_disabled_color", Color("#9d1454"))
-	for state in ["normal","hover","pressed","disabled"]:
+	bonus_button.add_theme_font_override("font", victory_label_font)
+	bonus_button.add_theme_font_size_override("font_size", 28)
+	bonus_button.add_theme_color_override("font_color", Color("#925220"))
+	bonus_button.add_theme_color_override("font_disabled_color", Color("#925220"))
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var style := StyleBoxFlat.new()
-		# Exact white panel treatment from the supplied reference.
-		style.bg_color = Color.WHITE
-		style.border_color = Color("#f4cd78") if state == "normal" or state == "disabled" else Color("#e6aa33")
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(12)
-		style.content_margin_top = 0
-		style.content_margin_bottom = 0
-		style.content_margin_left = 3
-		style.content_margin_right = 3
+		style.bg_color = Color("#fff6dc")
+		style.border_color = Color("#d69b42")
+		style.set_border_width_all(5)
+		style.set_corner_radius_all(25)
 		bonus_button.add_theme_stylebox_override(state, style)
-	tile.add_child(bonus_button)
-	place_fraction(bonus_button, Rect2(0.025, 0.035, 0.95, 0.93))
+	victory_card.add_child(bonus_button)
+	place_fraction(bonus_button, victory_coords(205, 480, 395, 105))
 	bonus_button.pressed.connect(watch_bonus_ad)
-	# The user's artwork is the button face, without stretching the icon,
-	# text, or coins. The actual Button underneath receives every tap.
-	bonus_art = TextureRect.new()
-	bonus_art.texture = preload("res://assets/premium/reward_ad_reference.png")
-	bonus_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bonus_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	bonus_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bonus_art = art_rect(VICTORY_OFFER)
 	bonus_button.add_child(bonus_art)
-	place_fraction(bonus_art, Rect2(0.018, 0.018, 0.964, 0.964))
-	# A status line in the existing space above the Next Level button.
-	bonus_note = make_label("", 21)
-	bonus_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bonus_note.add_theme_color_override("font_color", Color("#9d1454"))
-	bonus_note.add_theme_constant_override("outline_size", 0)
+	bonus_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bonus_shine = add_victory_shine(bonus_button, 0.15, 0.18, 4.6, 0.23, 0.48)
+	bonus_note = victory_dynamic_label("", 20, Color("#9b5e2e"))
 	victory_card.add_child(bonus_note)
-	place_fraction(bonus_note, Rect2(0.17, 0.612, 0.66, 0.03))
+	place_fraction(bonus_note, victory_coords(116, 583, 573, 24))
 	refresh_victory_reward()
 
 func build_bonus_overlay() -> void:
@@ -1568,28 +1577,25 @@ func refresh_victory_reward(message: String = "") -> void:
 	var claimed: bool = rewards.win_bonus_claimed
 	var playing := not bonus_token.is_empty()
 	var show_reference := not claimed and not playing
-	bonus_total.text = "+%d coins" % (Rewards.WIN_COINS * (2 if claimed else 1))
-	# The reference occupies the complete coin tile while the offer is available.
-	# The normal base reward and 3-ad disclosure remain directly under the button.
-	bonus_total.visible = not show_reference
+	bonus_total.text = "+%d" % (Rewards.WIN_COINS * (2 if claimed else 1))
+	bonus_total.add_theme_font_size_override("font_size", 59 if claimed else 63)
 	bonus_art.visible = show_reference
 	bonus_button.disabled = claimed or playing or not rewarded_ads.available()
-	var bounds := Rect2(0.025, 0.035, 0.95, 0.93) if show_reference else Rect2(0.025, 0.34, 0.95, 0.63)
-	place_fraction(bonus_button, bounds)
+	bonus_shine.visible = show_reference and not bonus_button.disabled
 	bonus_button.tooltip_text = "Get 2x coins: complete %d more ads for +50 extra coins." % (3 - rewards.win_bonus_ads)
 	bonus_art.modulate = Color.WHITE if rewarded_ads.available() else Color(0.76,0.76,0.76,1.0)
 	if claimed:
-		bonus_button.text = "✓ DOUBLED"
-		bonus_note.text = "Bonus +50 coins collected!"
+		bonus_button.text = "✓ BONUS COLLECTED"
+		bonus_note.text = "3/3 ads complete · +50 bonus coins"
 	elif not rewarded_ads.available():
 		bonus_button.text = ""
-		bonus_note.text = "50 coins earned · Reward ads available in Android"
+		bonus_note.text = "Reward ads available in Android"
 	elif playing:
-		bonus_button.text = "Loading ad…"
-		bonus_note.text = "You can still continue without the bonus."
+		bonus_button.text = "PREPARING ADS…"
+		bonus_note.text = "%d/3 ads complete" % rewards.win_bonus_ads
 	else:
 		bonus_button.text = ""
-		bonus_note.text = message if not message.is_empty() else "50 coins earned · Watch 3 ads for +50 · %d/3" % rewards.win_bonus_ads
+		bonus_note.text = message if not message.is_empty() else "Watch 3 ads · %d/3 complete" % rewards.win_bonus_ads
 
 func watch_bonus_ad() -> void:
 	if not victory_card.is_visible_in_tree() or not bonus_token.is_empty() or rewards.win_bonus_claimed or rewards.win_reward_serial <= 0:
@@ -1674,9 +1680,15 @@ func show_celebration(won: bool) -> void:
 	victory_card.visible = won
 	failure_card.visible = not won
 	result_star_count = stars_for_score(score) if won else 0
-	celebration_title.text = "Level %d complete" % level
+	celebration_title.text = "LEVEL %d COMPLETE" % level
 	celebration_score.text = str(score)
-	celebration_next.text = "NEXT LEVEL  ›" if level < 20 else "LEVEL MAP"
+	celebration_score.add_theme_font_size_override("font_size", 68 if celebration_score.text.length() <= 3 else (58 if celebration_score.text.length() <= 4 else 45))
+	celebration_next.text = "" if level < 20 else "LEVEL MAP"
+	if level < 20:
+		transparent_button(celebration_next)
+	else:
+		for style in ["normal", "hover", "pressed"]:
+			celebration_next.add_theme_stylebox_override(style, glossy_style("pink", style == "pressed"))
 	failure_text.text = objective_text()+"\nOne life lost"
 	celebration.show()
 	var card: Control = victory_card if won else failure_card
@@ -1686,6 +1698,9 @@ func show_celebration(won: bool) -> void:
 	tween.tween_property(card, "scale", Vector2.ONE, 0.40).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if won:
 		refresh_victory_reward()
+		bonus_shine.restart()
+		next_shine.restart()
+		map_shine.restart()
 		rewarded_ads.prepare()
 		result_stars.play(result_star_count)
 		spawn_confetti(card)

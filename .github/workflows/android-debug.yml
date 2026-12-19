@@ -60,6 +60,7 @@ jobs:
         run: |
           godot --headless --path . --script res://tests/rewarded_coins_smoke.gd
           godot --headless --path . --script res://tests/rewarded_bundle_smoke.gd
+          godot --headless --path . --script res://tests/victory_stars_smoke.gd
           node --test backend/rewarded-ads/ssv.test.mjs
       - name: Export debug APK
         run: |
